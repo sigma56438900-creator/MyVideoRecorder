@@ -144,7 +144,7 @@ private fun HomeScreen(destinations: List<Destination>, open: (String) -> Unit) 
             }
         }
         item { SectionTitle("Все инструменты") }
-        items(destinations.chunked(2)) { pair ->
+        items(items = destinations.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { d -> FeatureTile(d, Modifier.weight(1f)) { open(d.route) } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -190,7 +190,7 @@ private fun FeatureTile(d: Destination, modifier: Modifier = Modifier, onClick: 
 private fun ToolsScreen(destinations: List<Destination>, open: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Инструменты для записи, звука и оформления видео.", color = Muted, fontSize = 13.sp) }
-        items(destinations) { d -> FeatureTile(d, Modifier.fillMaxWidth().height(84.dp)) { open(d.route) } }
+        items(items = destinations) { d -> FeatureTile(d, Modifier.fillMaxWidth().height(84.dp)) { open(d.route) } }
     }
 }
 
