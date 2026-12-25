@@ -65,6 +65,13 @@ class RecordingService : Service() {
     private var elapsedBeforePause = 0L
     private var segmentStartedAt = 0L
     private val timerHandler = Handler(Looper.getMainLooper())
+    private val autoCollapseRunnable = Runnable {
+        if (isRecording && expanded) setExpanded(false)
+    }
+    private fun resetAutoCollapse() {
+        timerHandler.removeCallbacks(autoCollapseRunnable)
+        if (isRecording && expanded) timerHandler.postDelayed(autoCollapseRunnable, 5_000L)
+    }
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isRecording) {
@@ -284,7 +291,10 @@ class RecordingService : Service() {
             action: () -> Unit
         ): TextView {
             val size = dp(32)
-            val button = circleButton(label, 32, color, action).apply {
+            val button = circleButton(label, 32, color) {
+                resetAutoCollapse()
+                action()
+            }.apply {
                 contentDescription = description
                 textSize = 19f
             }
@@ -350,6 +360,7 @@ class RecordingService : Service() {
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
+                        resetAutoCollapse()
                         downX = event.rawX
                         downY = event.rawY
                         initialX = params.x
@@ -358,6 +369,7 @@ class RecordingService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        resetAutoCollapse()
                         val dx = event.rawX - downX
                         val dy = event.rawY - downY
                         if (abs(dx) > touchSlop || abs(dy) > touchSlop) dragging = true
@@ -369,7 +381,7 @@ class RecordingService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!dragging) setExpanded(!expanded)
+                        if (!dragging) setExpanded(!expanded) else resetAutoCollapse()
                         return true
                     }
                 }
@@ -411,6 +423,8 @@ class RecordingService : Service() {
         val root = overlay ?: return
         val params = overlayParams ?: return
         expanded = value
+        timerHandler.removeCallbacks(autoCollapseRunnable)
+        if (value) resetAutoCollapse()
         params.width = if (value) dp(132) else dp(46)
         params.height = if (value) dp(132) else dp(46)
         for (index in 0 until root.childCount) {
@@ -454,6 +468,7 @@ class RecordingService : Service() {
 
     private fun removeOverlay() {
         timerHandler.removeCallbacks(timerRunnable)
+        timerHandler.removeCallbacks(autoCollapseRunnable)
         overlay?.let { view ->
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
