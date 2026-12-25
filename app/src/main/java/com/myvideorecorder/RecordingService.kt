@@ -262,7 +262,7 @@ class RecordingService : Service() {
         if (!android.provider.Settings.canDrawOverlays(this)) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val root = FrameLayout(this)
-        val panelSize = dp(220)
+        val panelSize = dp(145)
         val params = WindowManager.LayoutParams(
             panelSize,
             panelSize,
@@ -275,33 +275,33 @@ class RecordingService : Service() {
             y = dp(180)
         }
 
-        val topButton = circleButton("Ⅱ", 52, Color.rgb(45, 43, 55)) {
+        val topButton = circleButton("Ⅱ", 36, Color.rgb(45, 43, 55)) {
             if (paused) resumeRecording() else pauseRecording()
         }
         pauseButton = topButton
-        root.addView(topButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(5)
+        root.addView(topButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(3)
         })
 
-        val toolsButton = circleButton("⌘", 52, Color.rgb(45, 43, 55)) {
+        val toolsButton = circleButton("⌘", 36, Color.rgb(45, 43, 55)) {
             Toast.makeText(this, "Дополнительные инструменты добавим следующим этапом", Toast.LENGTH_SHORT).show()
         }
-        root.addView(toolsButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.START).apply {
-            leftMargin = dp(5)
+        root.addView(toolsButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER_VERTICAL or Gravity.START).apply {
+            leftMargin = dp(3)
         })
 
-        val stopButton = circleButton("■", 52, Color.rgb(190, 43, 76)) {
+        val stopButton = circleButton("■", 36, Color.rgb(190, 43, 76)) {
             stopRecording()
         }
-        root.addView(stopButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER_VERTICAL or Gravity.END).apply {
-            rightMargin = dp(5)
+        root.addView(stopButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER_VERTICAL or Gravity.END).apply {
+            rightMargin = dp(3)
         })
 
-        val bottomButton = circleButton("⌄", 52, Color.rgb(45, 43, 55)) {
+        val bottomButton = circleButton("⌄", 36, Color.rgb(45, 43, 55)) {
             setExpanded(false)
         }
-        root.addView(bottomButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(5)
+        root.addView(bottomButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(3)
         })
 
         val center = TextView(this).apply {
@@ -315,7 +315,7 @@ class RecordingService : Service() {
             setOnTouchListener(createDragTouchListener(root, params))
         }
         timerView = center
-        root.addView(center, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
+        root.addView(center, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
 
         overlay = root
         overlayParams = params
@@ -400,7 +400,7 @@ class RecordingService : Service() {
         val root = overlay ?: return
         val params = overlayParams ?: return
         expanded = value
-        val size = if (value) dp(220) else dp(62)
+        val size = if (value) dp(145) else dp(62)
         params.width = size
         params.height = size
         for (index in 0 until root.childCount) {
@@ -419,8 +419,8 @@ class RecordingService : Service() {
             }
         }
         timerView?.layoutParams = FrameLayout.LayoutParams(
-            if (value) dp(76) else dp(62),
-            if (value) dp(76) else dp(62),
+            if (value) dp(54) else dp(62),
+            if (value) dp(54) else dp(62),
             Gravity.CENTER
         )
         try {
