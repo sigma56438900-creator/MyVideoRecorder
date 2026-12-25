@@ -264,15 +264,14 @@ class RecordingService : Service() {
         val root = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.argb(225, 28, 27, 36))
-                cornerRadius = dp(28).toFloat()
+                cornerRadius = dp(96).toFloat()
                 setStroke(dp(1), Color.argb(90, 255, 255, 255))
             }
         }
-        val panelWidth = dp(56)
-        val panelHeight = dp(238)
+        val panelSize = dp(196)
         val params = WindowManager.LayoutParams(
-            panelWidth,
-            panelHeight,
+            panelSize,
+            panelSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -282,34 +281,44 @@ class RecordingService : Service() {
             y = dp(180)
         }
 
-        val pause = circleButton("Ⅱ", 36, Color.rgb(45, 43, 55)) {
+        fun addRadialButton(
+            label: String,
+            centerX: Int,
+            centerY: Int,
+            color: Int,
+            description: String,
+            action: () -> Unit
+        ): TextView {
+            val size = dp(42)
+            val button = circleButton(label, 42, color, action).apply {
+                contentDescription = description
+                textSize = 19f
+            }
+            root.addView(button, FrameLayout.LayoutParams(size, size).apply {
+                leftMargin = dp(centerX) - size / 2
+                topMargin = dp(centerY) - size / 2
+            })
+            return button
+        }
+
+        pauseButton = addRadialButton("Ⅱ", 98, 23, Color.rgb(45, 43, 55), "Пауза") {
             if (paused) resumeRecording() else pauseRecording()
         }
-        pauseButton = pause
-        root.addView(pause, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(5)
-        })
-
-        val stop = circleButton("■", 36, Color.rgb(190, 43, 76)) {
+        addRadialButton("■", 160, 59, Color.rgb(190, 43, 76), "Остановить и сохранить") {
             stopRecording()
         }
-        root.addView(stop, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(49)
-        })
-
-        val brush = circleButton("✎", 36, Color.rgb(45, 43, 55)) {
-            Toast.makeText(this, "Инструмент рисования добавим следующим этапом", Toast.LENGTH_SHORT).show()
+        addRadialButton("✎", 160, 137, Color.rgb(45, 43, 55), "Рисование") {
+            Toast.makeText(this, "Рисование добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        root.addView(brush, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(93)
-        })
-
-        val tools = circleButton("⌘", 36, Color.rgb(45, 43, 55)) {
-            Toast.makeText(this, "Дополнительные инструменты добавим следующим этапом", Toast.LENGTH_SHORT).show()
+        addRadialButton("▣", 98, 173, Color.rgb(45, 43, 55), "Снимок экрана") {
+            Toast.makeText(this, "Снимок экрана добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        root.addView(tools, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(137)
-        })
+        addRadialButton("◉", 36, 137, Color.rgb(45, 43, 55), "Лицевая камера") {
+            Toast.makeText(this, "Лицевую камеру добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
+        addRadialButton("⌘", 36, 59, Color.rgb(45, 43, 55), "Дополнительные инструменты") {
+            Toast.makeText(this, "Дополнительные инструменты добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
 
         val center = TextView(this).apply {
             text = "00:00"
@@ -322,9 +331,7 @@ class RecordingService : Service() {
             setOnTouchListener(createDragTouchListener(root, params))
         }
         timerView = center
-        root.addView(center, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(5)
-        })
+        root.addView(center, FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER))
 
         overlay = root
         overlayParams = params
@@ -409,8 +416,8 @@ class RecordingService : Service() {
         val root = overlay ?: return
         val params = overlayParams ?: return
         expanded = value
-        params.width = if (value) dp(56) else dp(62)
-        params.height = if (value) dp(238) else dp(62)
+        params.width = if (value) dp(196) else dp(62)
+        params.height = if (value) dp(196) else dp(62)
         for (index in 0 until root.childCount) {
             val child = root.getChildAt(index)
             child.visibility = if (value || child === timerView) View.VISIBLE else View.GONE
@@ -422,13 +429,10 @@ class RecordingService : Service() {
                 Color.rgb(233, 45, 120),
                 dp(2)
             )
-        }
-        timerView?.layoutParams = if (value) {
-            FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = dp(5)
-            }
-        } else {
-            FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(
+                dp(62), dp(62),
+                if (value) Gravity.CENTER else Gravity.CENTER
+            )
         }
         try {
             windowManager?.updateViewLayout(root, params)
