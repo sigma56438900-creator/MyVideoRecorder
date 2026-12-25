@@ -4,23 +4,37 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- REC ring: pink upper/left arc and purple lower/right arc -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,14 A40,40 0,1 0,92 65"
-        android:strokeColor="#FF557C"
+        android:pathData="M55,17 C33,17 17,34 17,54 C17,75 34,91 55,91"
+        android:strokeColor="#E94391"
         android:strokeLineCap="round"
-        android:strokeWidth="7" />
+        android:strokeWidth="8" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M82,18 L94,19 L92,31"
-        android:strokeColor="#A36BFF"
+        android:pathData="M55,91 C73,91 87,80 92,63"
+        android:strokeColor="#9650E8"
+        android:strokeLineCap="round"
+        android:strokeWidth="8" />
+
+    <!-- Small recording-frame corner -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M80,20 L91,22 L89,34"
+        android:strokeColor="#9650E8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:strokeWidth="6" />
+
+    <!-- Play symbol -->
     <path
-        android:fillColor="#A36BFF"
-        android:pathData="M43,34 Q40,32 40,38 L40,70 Q40,76 45,73 L74,57 Q79,54 74,51 Z" />
+        android:fillColor="#C34BC5"
+        android:pathData="M43,35 C43,32 45,31 48,33 L76,50 C80,52 80,56 76,58 L48,75 C45,77 43,75 43,72 Z" />
+
+    <!-- REC indicator -->
     <path
-        android:fillColor="#FF557C"
-        android:pathData="M24,54 A4,4 0,1 0,32 54 A4,4 0,1 0,24 54" />
+        android:fillColor="#F04B86"
+        android:pathData="M24,54 A4.5,4.5 0,1 0,33 54 A4.5,4.5 0,1 0,24 54" />
 </vector>
