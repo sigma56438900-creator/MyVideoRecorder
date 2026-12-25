@@ -313,7 +313,6 @@ class RecordingService : Service() {
             background = circleBackground(Color.rgb(28, 27, 36), Color.rgb(233, 45, 120), dp(2))
             elevation = dp(8).toFloat()
             setOnTouchListener(createDragTouchListener(root, params))
-            setOnClickListener { setExpanded(!expanded) }
         }
         timerView = center
         root.addView(center, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
@@ -360,7 +359,6 @@ class RecordingService : Service() {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!dragging) setExpanded(!expanded)
-                        v.performClick()
                         return true
                     }
                 }
