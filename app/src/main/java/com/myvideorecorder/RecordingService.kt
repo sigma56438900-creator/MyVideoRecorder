@@ -261,14 +261,8 @@ class RecordingService : Service() {
     private fun showOverlay() {
         if (!android.provider.Settings.canDrawOverlays(this)) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val root = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.argb(225, 28, 27, 36))
-                cornerRadius = dp(96).toFloat()
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
-        }
-        val panelSize = dp(196)
+        val root = FrameLayout(this)
+        val panelSize = dp(132)
         val params = WindowManager.LayoutParams(
             panelSize,
             panelSize,
@@ -289,8 +283,8 @@ class RecordingService : Service() {
             description: String,
             action: () -> Unit
         ): TextView {
-            val size = dp(42)
-            val button = circleButton(label, 42, color, action).apply {
+            val size = dp(32)
+            val button = circleButton(label, 32, color, action).apply {
                 contentDescription = description
                 textSize = 19f
             }
@@ -301,22 +295,22 @@ class RecordingService : Service() {
             return button
         }
 
-        pauseButton = addRadialButton("Ⅱ", 98, 23, Color.rgb(45, 43, 55), "Пауза") {
+        pauseButton = addRadialButton("Ⅱ", 66, 18, Color.rgb(45, 43, 55), "Пауза") {
             if (paused) resumeRecording() else pauseRecording()
         }
-        addRadialButton("■", 160, 59, Color.rgb(190, 43, 76), "Остановить и сохранить") {
+        addRadialButton("■", 108, 42, Color.rgb(190, 43, 76), "Остановить и сохранить") {
             stopRecording()
         }
-        addRadialButton("✎", 160, 137, Color.rgb(45, 43, 55), "Рисование") {
+        addRadialButton("✎", 108, 90, Color.rgb(45, 43, 55), "Рисование") {
             Toast.makeText(this, "Рисование добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        addRadialButton("▣", 98, 173, Color.rgb(45, 43, 55), "Снимок экрана") {
+        addRadialButton("▣", 66, 114, Color.rgb(45, 43, 55), "Снимок экрана") {
             Toast.makeText(this, "Снимок экрана добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        addRadialButton("◉", 36, 137, Color.rgb(45, 43, 55), "Лицевая камера") {
+        addRadialButton("◉", 24, 90, Color.rgb(45, 43, 55), "Лицевая камера") {
             Toast.makeText(this, "Лицевую камеру добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        addRadialButton("⌘", 36, 59, Color.rgb(45, 43, 55), "Дополнительные инструменты") {
+        addRadialButton("⌘", 24, 42, Color.rgb(45, 43, 55), "Дополнительные инструменты") {
             Toast.makeText(this, "Дополнительные инструменты добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
 
@@ -331,12 +325,13 @@ class RecordingService : Service() {
             setOnTouchListener(createDragTouchListener(root, params))
         }
         timerView = center
-        root.addView(center, FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER))
+        root.addView(center, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
 
         overlay = root
         overlayParams = params
         expanded = true
         windowManager?.addView(root, params)
+        setExpanded(false)
         updateTimer()
     }
 
@@ -416,8 +411,8 @@ class RecordingService : Service() {
         val root = overlay ?: return
         val params = overlayParams ?: return
         expanded = value
-        params.width = if (value) dp(196) else dp(62)
-        params.height = if (value) dp(196) else dp(62)
+        params.width = if (value) dp(132) else dp(46)
+        params.height = if (value) dp(132) else dp(46)
         for (index in 0 until root.childCount) {
             val child = root.getChildAt(index)
             child.visibility = if (value || child === timerView) View.VISIBLE else View.GONE
@@ -430,7 +425,7 @@ class RecordingService : Service() {
                 dp(2)
             )
             layoutParams = FrameLayout.LayoutParams(
-                dp(62), dp(62),
+                dp(46), dp(46),
                 if (value) Gravity.CENTER else Gravity.CENTER
             )
         }
