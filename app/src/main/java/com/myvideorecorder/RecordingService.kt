@@ -66,12 +66,13 @@ class RecordingService : Service() {
     private fun startCapture(intent: Intent) {
         if (isRecording) return
         createNotificationChannel()
+        val micEnabled = intent.getBooleanExtra("micEnabled", true)
         val notification = buildNotification("Подготовка записи…")
+        val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+            if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                NOTIFICATION_ID, notification, serviceTypes
             )
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> startForeground(
                 NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -99,7 +100,7 @@ class RecordingService : Service() {
                     stopRecording()
                 }
             }, android.os.Handler(mainLooper))
-            prepareRecorder()
+            prepareRecorder(micEnabled)
             showOverlay()
             isRecording = true
             updateNotification("Идёт запись экрана")
@@ -109,7 +110,7 @@ class RecordingService : Service() {
         }
     }
 
-    private fun prepareRecorder() {
+    private fun prepareRecorder(micEnabled: Boolean) {
         val metrics = resources.displayMetrics
         val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
@@ -135,7 +136,7 @@ class RecordingService : Service() {
         }
         recorder = mediaRecorder
         mediaRecorder.apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
+            if (micEnabled) setAudioSource(MediaRecorder.AudioSource.MIC)
             setVideoSource(MediaRecorder.VideoSource.SURFACE)
             setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             setOutputFile(outputDescriptor!!.fileDescriptor)
@@ -143,9 +144,11 @@ class RecordingService : Service() {
             setVideoFrameRate(30)
             setVideoEncodingBitRate(6_000_000)
             setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            setAudioEncodingBitRate(128_000)
-            setAudioSamplingRate(44_100)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            if (micEnabled) {
+                setAudioEncodingBitRate(128_000)
+                setAudioSamplingRate(44_100)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            }
             prepare()
         }
 
