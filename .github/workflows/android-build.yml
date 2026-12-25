@@ -37,3 +37,18 @@ jobs:
 
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
+
+      - name: Package source ZIP
+        run: |
+          zip -r MyVideoRecorder-source.zip . \
+            -x ".git/*" "**/.gradle/*" "**/build/*" "MyVideoRecorder-source.zip"
+
+      - name: Upload APK and source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyVideoRecorder-install-and-source
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            MyVideoRecorder-source.zip
+          if-no-files-found: error
+          retention-days: 14
