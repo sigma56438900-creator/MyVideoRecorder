@@ -27,8 +27,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,15 +67,16 @@ class RecordingService : Service() {
         if (isRecording) return
         createNotificationChannel()
         val notification = buildNotification("Подготовка записи…")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> startForeground(
+                NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+            else -> startForeground(NOTIFICATION_ID, notification)
         }
 
         val resultCode = intent.getIntExtra("resultCode", 0)
@@ -188,7 +187,7 @@ class RecordingService : Service() {
     }
 
     private fun stopRecording() {
-        if (!isRecording && recorder == null) {
+        if (!isRecording && recorder == null && outputUri == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -256,8 +255,7 @@ class RecordingService : Service() {
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
