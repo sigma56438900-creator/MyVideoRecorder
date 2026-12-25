@@ -222,61 +222,58 @@ private fun GalleryScreen() {
 
 @Composable
 private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
-    var intensity by remember { mutableStateOf(0.65f) }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(18.dp)) {
-            Text("Предпрослушивание голоса", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.fillMaxWidth().padding(vertical = 18.dp).height(86.dp)
-                .background(Panel2, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Text("〰  〰〰〰  〰〰  〰〰〰", color = Purple, fontSize = 23.sp)
-            }
-            Button(onClick = { }, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                Icon(Icons.Rounded.PlayArrow, null); Text("  Прослушать пример")
-            }
-            Text("Демо-интерфейс. Обработка аудио будет подключена отдельным этапом.",
-                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+    var intensity by remember { mutableStateOf(0.70f) }
+    val effects = listOf("Робот", "Мультяшный", "Низкий", "Высокий", "Инопланетянин", "Радио")
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Box(Modifier.fillMaxWidth().height(110.dp).background(Panel, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
+            Text("〰  〰〰〰〰  〰〰〰  〰", color = Pink, fontSize = 24.sp)
         }
-        Text("Голосовые эффекты", color = Color.White, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
-        listOf("Робот", "Низкий", "Высокий", "Инопланетянин", "Мультяшный", "Радио", "Эхо", "Искажённый")
-            .chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                    pair.forEach { name -> Chip(name, effect == name, Modifier.weight(1f)) { selectEffect(name) } }
-                }
+        Text("Изменение голоса", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 15.dp, bottom = 10.dp))
+        effects.forEachIndexed { index, name ->
+            val selected = effect == name
+            Row(Modifier.fillMaxWidth().padding(bottom = 7.dp).background(if (selected) Pink.copy(alpha = 0.13f) else Panel, RoundedCornerShape(15.dp))
+                .clickable { selectEffect(name) }.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(listOf("🤖", "🐱", "〰", "↑", "👽", "▣")[index], fontSize = 20.sp, modifier = Modifier.width(38.dp))
+                Text(name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (selected) Icon(Icons.Rounded.Check, null, tint = Pink)
             }
-        Text("Сила эффекта", color = Color.White, fontWeight = FontWeight.Medium)
-        Slider(value = intensity, onValueChange = { intensity = it })
-        Text("Мои пресеты  ·  Сохранение пресетов появится после подключения аудиообработки.",
-            color = Muted, fontSize = 11.sp)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Сила эффекта", color = Color.White, fontSize = 13.sp)
+            Text("70%", color = Color.White, fontSize = 13.sp)
+        }
+        Slider(value = intensity, onValueChange = { intensity = it }, colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink))
+        Button(onClick = { }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Panel2), shape = RoundedCornerShape(24.dp)) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = Pink)
+            Text("  Прослушать", color = Color.White)
+        }
+        Text("Предпрослушивание пока демонстрационное.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
     }
 }
 
 @Composable
 private fun EditorScreen() {
     var tool by remember { mutableStateOf("Обрезка") }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Box(Modifier.fillMaxWidth().weight(1f).background(Panel, RoundedCornerShape(22.dp)),
-            contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Редактор", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text("Экспорт", color = Color.White, modifier = Modifier.background(Accent, RoundedCornerShape(20.dp)).clickable { }.padding(horizontal = 18.dp, vertical = 9.dp), fontSize = 13.sp)
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp).background(Panel, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Rounded.Movie, null, tint = Purple, modifier = Modifier.size(48.dp))
                 Text("Предпросмотр видео", color = Color.White, modifier = Modifier.padding(top = 10.dp))
                 Text("Выберите запись из галереи", color = Muted, fontSize = 12.sp)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Временная шкала", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).height(56.dp)
-            .background(Panel2, RoundedCornerShape(12.dp)), verticalAlignment = Alignment.CenterVertically) {
-            Text("  ▶     ━━━━━━━━━━━━━━━━━━━━━", color = Purple)
+        Text("00:00  /  00:00", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp).background(Panel2, RoundedCornerShape(12.dp)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text("▶     ━━━━━━━━━━━━━━━━━━━━━", color = Pink)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Обрезка", "Музыка", "Текст", "Стикеры", "Фильтры", "Размытие").forEach {
-                Chip(it, tool == it) { tool = it }
-            }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf("Обрезка", "Музыка", "Текст", "Стикеры", "Фильтры").forEach { Chip(it, tool == it) { tool = it } }
         }
-        Text("Выбрано: $tool  ·  Инструменты монтажа пока представлены макетом.",
-            color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("Выбрано: $tool · Инструменты монтажа пока демонстрационные.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -314,29 +311,37 @@ private fun FacecamScreen() {
 
 @Composable
 private fun FloatingPanelScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Предпросмотр плавающего управления", color = Muted, fontSize = 13.sp)
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Предпросмотр плавающей панели", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.fillMaxWidth().height(250.dp).background(Panel2, RoundedCornerShape(22.dp)),
-            contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Плавающая панель", color = Muted, fontSize = 12.sp)
-                Row(Modifier.padding(top = 20.dp).background(Panel, RoundedCornerShape(30.dp)).padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundControl(Icons.Rounded.Pause, Pink)
-                    RoundControl(Icons.Rounded.PlayArrow, Purple)
-                    RoundControl(Icons.Rounded.Stop, Pink)
-                    RoundControl(Icons.Rounded.CameraAlt, Purple)
+        Box(Modifier.fillMaxWidth().height(390.dp).background(Brush.linearGradient(listOf(Color(0xFF242638), Color(0xFF16151D), Color(0xFF34212E))), RoundedCornerShape(26.dp)), contentAlignment = Alignment.Center) {
+            Column(Modifier.padding(18.dp).background(Color(0xFF09090D), RoundedCornerShape(26.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.width(38.dp).height(4.dp).background(Muted, RoundedCornerShape(4.dp)))
+                Row(Modifier.padding(top = 16.dp).background(Panel, RoundedCornerShape(30.dp)).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.FiberManualRecord, null, tint = Pink, modifier = Modifier.size(12.dp))
+                    Text("  00:00:24", color = Color.White, fontSize = 13.sp)
+                    Icon(Icons.Rounded.ExpandMore, null, tint = Muted)
                 }
-                Text("00:00:00", color = Color.White, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 12.dp))
+                val controls = listOf(
+                    Triple(Icons.Rounded.Pause, "Пауза", Pink), Triple(Icons.Rounded.PlayArrow, "Продолжить", Purple), Triple(Icons.Rounded.Stop, "Стоп", Pink),
+                    Triple(Icons.Rounded.CameraAlt, "Скриншот", Purple), Triple(Icons.Rounded.Mic, "Микрофон", Purple), Triple(Icons.Rounded.GraphicEq, "Голос", Pink),
+                    Triple(Icons.Rounded.Brush, "Рисование", Purple), Triple(Icons.Rounded.VisibilityOff, "Скрыть", Purple), Triple(Icons.Rounded.Settings, "Настройки", Pink)
+                )
+                controls.chunked(3).forEach { line ->
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                        line.forEach { (ic, label, tint) ->
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(46.dp).background(Panel, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(ic, null, tint = tint, modifier = Modifier.size(23.dp))
+                                }
+                                Text(label, color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
-        listOf("Пауза и продолжение", "Остановить запись", "Сделать скриншот",
-            "Включить или выключить микрофон", "Свернуть панель", "Быстрый доступ к Voice Studio").forEach {
-            SettingRow(it, "Элемент будущей панели управления")
-        }
-        Text("Это только макет: управление записью пока не активно.", color = Muted, fontSize = 11.sp)
+        Text("Это макет. Для работы поверх других приложений позже понадобится отдельное разрешение Android.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
@@ -438,21 +443,25 @@ private fun SettingsScreen() {
 
 @Composable
 private fun PremiumScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(22.dp)) {
-            Text("REC Play Premium", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Text("Больше возможностей для творчества", color = Muted, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 8.dp))
-            listOf("Расширенные инструменты оформления", "Дополнительные пресеты",
-                "Больше вариантов экспорта").forEach {
-                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Check, null, tint = Pink)
-                    Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+    Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(26.dp))
+        Text("♛", color = Color(0xFFFFB33D), fontSize = 58.sp)
+        Text("Премиум-доступ", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Откройте все возможности MyVideoRecorder", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Column(Modifier.fillMaxWidth().padding(top = 24.dp).background(Panel, RoundedCornerShape(22.dp)).padding(18.dp)) {
+            listOf("Без рекламы", "Расширенные эффекты голоса", "Больше инструментов", "Высокое качество записи").forEach {
+                Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Pink, modifier = Modifier.size(18.dp))
+                    Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
                 }
             }
         }
-        Text("Экран подписки пока демонстрационный. Покупки и платежи не подключены.",
-            color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth().height(54.dp).background(Accent, RoundedCornerShape(28.dp)).clickable { }, contentAlignment = Alignment.Center) {
+            Text("Оформить подписку", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        Text("Узнать больше", color = Pink, fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        Text("Экран демонстрационный. Подписка и платежи не подключены.", color = Muted, fontSize = 11.sp)
     }
 }
 
