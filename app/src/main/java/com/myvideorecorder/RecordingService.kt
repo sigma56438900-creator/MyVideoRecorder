@@ -69,7 +69,7 @@ class RecordingService : Service() {
         val micEnabled = intent.getBooleanExtra("micEnabled", true)
         val notification = buildNotification("Подготовка записи…")
         val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-            if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            (if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> startForeground(
                 NOTIFICATION_ID, notification, serviceTypes
