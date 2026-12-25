@@ -26,13 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Bg = Color(0xFF101014)
-private val Panel = Color(0xFF1B1A21)
-private val Panel2 = Color(0xFF24222B)
+private val Bg = Color(0xFF09090C)
+private val Panel = Color(0xFF17171D)
+private val Panel2 = Color(0xFF22212A)
 private val Muted = Color(0xFFA6A2AD)
-private val Pink = Color(0xFFEF4787)
-private val Purple = Color(0xFF9656E9)
-private val Accent = Brush.horizontalGradient(listOf(Pink, Purple))
+private val Pink = Color(0xFFE92D78)
+private val Purple = Color(0xFF9B72E8)
+private val Accent = Brush.horizontalGradient(listOf(Color(0xFFE52E78), Color(0xFFFF7043)))
 
 private data class Destination(val title: String, val detail: String, val icon: ImageVector, val route: String)
 
@@ -101,63 +101,58 @@ private fun RecorderDesignApp() {
 
 @Composable
 private fun TopBar(title: String, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column {
-            Text("MyVideoRecorder", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(if (title == "Главная") "Записывай. Редактируй. Делись." else title, color = Muted, fontSize = 12.sp)
-        }
-        Icon(Icons.Rounded.Settings, "Настройки", tint = Muted,
-            modifier = Modifier.size(24.dp).clickable { onSettings() })
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Rounded.Settings, "Настройки", tint = Color.White, modifier = Modifier.size(24.dp).clickable { onSettings() })
     }
 }
 
 @Composable
 private fun HomeScreen(destinations: List<Destination>, open: (String) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val homeItems = destinations.filter { it.title in listOf("Галерея", "Voice Studio", "Видеоредактор", "Звуковая панель") }
+    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(26.dp)).padding(20.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("♛", color = Color(0xFFFFB33D), fontSize = 23.sp)
+                    Icon(Icons.Rounded.Settings, "Настройки", tint = Color.White, modifier = Modifier.clickable { open("Настройки") }.size(23.dp))
+                }
+                Box(Modifier.padding(top = 4.dp).size(70.dp).background(Accent, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Videocam, null, tint = Color.White, modifier = Modifier.size(42.dp))
+                }
+                Text("MyVideoRecorder", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                Text("Записывай. Редактируй. Делись.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        item {
+            Box(Modifier.fillMaxWidth().height(58.dp).background(Accent, RoundedCornerShape(30.dp)).clickable { open("Плавающая панель") }, contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(58.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.VideoCameraBack, null, tint = Color.White, modifier = Modifier.size(29.dp))
-                    }
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text("Готово к записи", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                        Text("Экран устройства", color = Muted, fontSize = 13.sp)
-                    }
+                    Icon(Icons.Rounded.FiberManualRecord, null, tint = Color.White)
+                    Text("  Начать запись", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = { open("Плавающая панель") }, modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                    Icon(Icons.Rounded.PlayArrow, null); Text("  Начать запись", fontWeight = FontWeight.SemiBold)
-                }
-                Text("Перед записью Android запросит системное разрешение.", color = Muted,
-                    fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
-        item { SectionTitle("Быстрый доступ") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAction("Галерея", Icons.Rounded.Collections, Modifier.weight(1f)) { open("Галерея") }
-                QuickAction("Голос", Icons.Rounded.GraphicEq, Modifier.weight(1f)) { open("Voice Studio") }
-                QuickAction("Монтаж", Icons.Rounded.Movie, Modifier.weight(1f)) { open("Видеоредактор") }
-            }
-        }
-        item { SectionTitle("Все инструменты") }
-        items(items = destinations.chunked(2)) { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { d -> FeatureTile(d, Modifier.weight(1f)) { open(d.route) } }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { homeItems.take(2).forEach { d -> FeatureTile(d, Modifier.weight(1f).height(104.dp)) { open(d.route) } } } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { homeItems.drop(2).forEach { d -> FeatureTile(d, Modifier.weight(1f).height(104.dp)) { open(d.route) } } } }
         item {
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(16.dp)) {
-                Text("REC Play Premium", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Дополнительные инструменты и расширенные возможности оформления.",
-                    color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                Text("Подробнее  →", color = Pink, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 12.dp).clickable { open("Профиль") })
+                Text("Полезные функции", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickAction("Качество звука", Icons.Rounded.Mic, Modifier.weight(1f)) { open("Настройки") }
+                    QuickAction("Приватность", Icons.Rounded.Shield, Modifier.weight(1f)) { open("Приватность") }
+                }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickAction("Производительность", Icons.Rounded.Bolt, Modifier.weight(1f)) { open("Настройки") }
+                    QuickAction("Облачное хранилище", Icons.Rounded.Cloud, Modifier.weight(1f)) { open("Профиль") }
+                }
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).clickable { open("Профиль") }.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("♛", color = Color(0xFFFFB33D), fontSize = 28.sp)
+                Text("Премиум-доступ", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Откройте все возможности MyVideoRecorder", color = Muted, fontSize = 12.sp)
+                Text("Подробнее →", color = Pink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -197,20 +192,29 @@ private fun ToolsScreen(destinations: List<Destination>, open: (String) -> Unit)
 
 @Composable
 private fun GalleryScreen() {
-    var tab by remember { mutableStateOf("Видео") }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("Видео", "Скриншоты", "Избранное").forEach { Chip(it, tab == it) { tab = it } }
+    var tab by remember { mutableStateOf("Все") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Галерея", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Row {
+                Icon(Icons.Rounded.Search, "Поиск", tint = Color.White, modifier = Modifier.padding(7.dp))
+                Icon(Icons.Rounded.MoreVert, "Ещё", tint = Color.White, modifier = Modifier.padding(7.dp))
+            }
         }
-        Spacer(Modifier.height(22.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).background(Panel, RoundedCornerShape(22.dp)),
-            contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            listOf("Все", "Видео", "Скриншоты").forEach { label ->
+                Column(Modifier.clickable { tab = label }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, color = if (tab == label) Pink else Muted, fontSize = 13.sp)
+                    if (tab == label) Box(Modifier.padding(top = 6.dp).width(28.dp).height(2.dp).background(Pink))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxSize().background(Panel, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Collections, null, tint = Purple, modifier = Modifier.size(44.dp))
-                Text("Пока нет " + tab.lowercase(), color = Color.White, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 12.dp))
-                Text("Записанные материалы появятся здесь.", color = Muted, fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 5.dp))
+                Icon(Icons.Rounded.VideoLibrary, null, tint = Purple, modifier = Modifier.size(48.dp))
+                Text("Здесь появятся ваши записи", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                Text("Пока нет материалов в разделе «$tab».", color = Muted, fontSize = 12.sp)
             }
         }
     }
@@ -414,21 +418,21 @@ private fun PrivacyScreen() {
 private fun SettingsScreen() {
     var mic by remember { mutableStateOf(true) }
     var systemAudio by remember { mutableStateOf(true) }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Параметры записи", color = Color.White, fontWeight = FontWeight.SemiBold)
-        SettingRow("Разрешение", "1080p")
-        SettingRow("Частота кадров", "60 FPS")
-        SettingRow("Битрейт", "12 Мбит/с")
-        SettingRow("Формат", "MP4")
+    var hideNotifications by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Text("Видео", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        SettingRow("Разрешение", "1080p", "›")
+        SettingRow("FPS", "60 FPS", "›")
+        SettingRow("Битрейт", "Высокий", "›")
+        Text("Аудио", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         ToggleRow("Микрофон", mic) { mic = it }
         ToggleRow("Системный звук", systemAudio) { systemAudio = it }
-        Text("Общие настройки", color = Color.White, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
-        SettingRow("Плавающая панель", "Настройка положения и размера")
-        SettingRow("Тема приложения", "Тёмная")
-        SettingRow("О приложении", "MyVideoRecorder · REC Play")
-        Text("Переключатели сейчас демонстрируют состояние интерфейса и не меняют параметры записи.",
-            color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+        SettingRow("Голосовой эффект", "Робот", "›")
+        Text("Дополнительно", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+        SettingRow("Таймер записи", "3 сек.", "›")
+        SettingRow("Ориентация", "Авто", "›")
+        ToggleRow("Скрывать уведомления", hideNotifications) { hideNotifications = it }
+        Text("Переключатели пока меняют только состояние макета. Настоящие параметры записи подключим позже.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
