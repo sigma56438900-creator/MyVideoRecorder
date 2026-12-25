@@ -261,52 +261,59 @@ class RecordingService : Service() {
     private fun showOverlay() {
         if (!android.provider.Settings.canDrawOverlays(this)) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val root = FrameLayout(this)
-        val panelSize = dp(145)
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(225, 28, 27, 36))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+            }
+        }
+        val panelWidth = dp(56)
+        val panelHeight = dp(238)
         val params = WindowManager.LayoutParams(
-            panelSize,
-            panelSize,
+            panelWidth,
+            panelHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(18)
+            x = dp(12)
             y = dp(180)
         }
 
-        val topButton = circleButton("Ⅱ", 36, Color.rgb(45, 43, 55)) {
+        val pause = circleButton("Ⅱ", 36, Color.rgb(45, 43, 55)) {
             if (paused) resumeRecording() else pauseRecording()
         }
-        pauseButton = topButton
-        root.addView(topButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(3)
+        pauseButton = pause
+        root.addView(pause, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(5)
         })
 
-        val toolsButton = circleButton("⌘", 36, Color.rgb(45, 43, 55)) {
-            Toast.makeText(this, "Дополнительные инструменты добавим следующим этапом", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(toolsButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER_VERTICAL or Gravity.START).apply {
-            leftMargin = dp(3)
-        })
-
-        val stopButton = circleButton("■", 36, Color.rgb(190, 43, 76)) {
+        val stop = circleButton("■", 36, Color.rgb(190, 43, 76)) {
             stopRecording()
         }
-        root.addView(stopButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER_VERTICAL or Gravity.END).apply {
-            rightMargin = dp(3)
+        root.addView(stop, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(49)
         })
 
-        val bottomButton = circleButton("⌄", 36, Color.rgb(45, 43, 55)) {
-            setExpanded(false)
+        val brush = circleButton("✎", 36, Color.rgb(45, 43, 55)) {
+            Toast.makeText(this, "Инструмент рисования добавим следующим этапом", Toast.LENGTH_SHORT).show()
         }
-        root.addView(bottomButton, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(3)
+        root.addView(brush, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(93)
+        })
+
+        val tools = circleButton("⌘", 36, Color.rgb(45, 43, 55)) {
+            Toast.makeText(this, "Дополнительные инструменты добавим следующим этапом", Toast.LENGTH_SHORT).show()
+        }
+        root.addView(tools, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(137)
         })
 
         val center = TextView(this).apply {
             text = "00:00"
-            textSize = 14f
+            textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -315,7 +322,9 @@ class RecordingService : Service() {
             setOnTouchListener(createDragTouchListener(root, params))
         }
         timerView = center
-        root.addView(center, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+        root.addView(center, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(5)
+        })
 
         overlay = root
         overlayParams = params
@@ -400,29 +409,27 @@ class RecordingService : Service() {
         val root = overlay ?: return
         val params = overlayParams ?: return
         expanded = value
-        val size = if (value) dp(145) else dp(62)
-        params.width = size
-        params.height = size
+        params.width = if (value) dp(56) else dp(62)
+        params.height = if (value) dp(238) else dp(62)
         for (index in 0 until root.childCount) {
             val child = root.getChildAt(index)
             child.visibility = if (value || child === timerView) View.VISIBLE else View.GONE
         }
-        if (!value) {
-            timerView?.apply {
-                textSize = 10f
-                background = circleBackground(Color.rgb(31, 29, 39), Color.rgb(233, 45, 120), dp(2))
+        timerView?.apply {
+            textSize = if (value) 11f else 10f
+            background = circleBackground(
+                Color.rgb(28, 27, 36),
+                Color.rgb(233, 45, 120),
+                dp(2)
+            )
+        }
+        timerView?.layoutParams = if (value) {
+            FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(5)
             }
         } else {
-            timerView?.apply {
-                textSize = 14f
-                background = circleBackground(Color.rgb(28, 27, 36), Color.rgb(233, 45, 120), dp(2))
-            }
+            FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER)
         }
-        timerView?.layoutParams = FrameLayout.LayoutParams(
-            if (value) dp(54) else dp(62),
-            if (value) dp(54) else dp(62),
-            Gravity.CENTER
-        )
         try {
             windowManager?.updateViewLayout(root, params)
         } catch (_: Exception) {
