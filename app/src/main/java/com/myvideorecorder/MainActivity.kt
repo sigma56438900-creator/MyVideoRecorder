@@ -27,6 +27,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
                 action = RecordingService.ACTION_START
                 putExtra("resultCode", result.resultCode)
                 putExtra("projectionData", result.data)
+                putExtra("micEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("mic_enabled", true))
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         } else {
@@ -74,7 +76,8 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        val micEnabled = getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("mic_enabled", true)
+        if (micEnabled && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
         } else {
             requestScreenCapture()
@@ -465,7 +468,9 @@ private fun PrivacyScreen() {
 
 @Composable
 private fun SettingsScreen() {
-    var mic by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("recorder_settings", android.content.Context.MODE_PRIVATE) }
+    var mic by remember { mutableStateOf(preferences.getBoolean("mic_enabled", true)) }
     var systemAudio by remember { mutableStateOf(true) }
     var hideNotifications by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
@@ -474,14 +479,17 @@ private fun SettingsScreen() {
         SettingRow("FPS", "60 FPS", "›")
         SettingRow("Битрейт", "Высокий", "›")
         Text("Аудио", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-        ToggleRow("Микрофон", mic) { mic = it }
+        ToggleRow("Микрофон", mic) {
+            mic = it
+            preferences.edit().putBoolean("mic_enabled", it).apply()
+        }
         ToggleRow("Системный звук", systemAudio) { systemAudio = it }
         SettingRow("Голосовой эффект", "Робот", "›")
         Text("Дополнительно", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
         SettingRow("Таймер записи", "3 сек.", "›")
         SettingRow("Ориентация", "Авто", "›")
         ToggleRow("Скрывать уведомления", hideNotifications) { hideNotifications = it }
-        Text("Переключатели пока меняют только состояние макета. Настоящие параметры записи подключим позже.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("Системный звук и дополнительные параметры пока не подключены.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
