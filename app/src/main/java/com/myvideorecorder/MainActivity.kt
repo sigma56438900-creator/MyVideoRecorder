@@ -1,8 +1,16 @@
 package com.myvideorecorder
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.media.projection.MediaProjectionManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,14 +45,50 @@ private val Accent = Brush.horizontalGradient(listOf(Color(0xFFE52E78), Color(0x
 private data class Destination(val title: String, val detail: String, val icon: ImageVector, val route: String)
 
 class MainActivity : ComponentActivity() {
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(this, RecordingService::class.java).apply {
+                action = RecordingService.ACTION_START
+                putExtra("resultCode", result.resultCode)
+                putExtra("projectionData", result.data)
+            }
+            ContextCompat.startForegroundService(this, serviceIntent)
+        } else {
+            Toast.makeText(this, "Запись экрана не разрешена", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestScreenCapture()
+        else Toast.makeText(this, "Для записи голоса нужно разрешить доступ к микрофону", Toast.LENGTH_LONG).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { RecorderDesignApp() } }
+        setContent { MaterialTheme { RecorderDesignApp(onStartRecording = { beginRecording() }) } }
+    }
+
+    private fun beginRecording() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Разреши MyVideoRecorder показываться поверх других приложений, затем нажми «Начать запись» ещё раз", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else {
+            requestScreenCapture()
+        }
+    }
+
+    private fun requestScreenCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
     }
 }
 
 @Composable
-private fun RecorderDesignApp() {
+private fun RecorderDesignApp(onStartRecording: () -> Unit) {
     var page by remember { mutableStateOf("Главная") }
     var selectedEffect by remember { mutableStateOf("Робот") }
     val destinations = listOf(
@@ -75,7 +119,7 @@ private fun RecorderDesignApp() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (page) {
-                    "Главная" -> HomeScreen(destinations) { page = it }
+                    "Главная" -> HomeScreen(destinations, onStartRecording) { page = it }
                     "Галерея" -> GalleryScreen()
                     "Инструменты" -> ToolsScreen(destinations) { page = it }
                     "Профиль" -> PremiumScreen()
@@ -89,7 +133,7 @@ private fun RecorderDesignApp() {
                     "Обложки" -> ThumbnailScreen()
                     "Приватность" -> PrivacyScreen()
                     "Настройки" -> SettingsScreen()
-                    else -> HomeScreen(destinations) { page = it }
+                    else -> HomeScreen(destinations, onStartRecording) { page = it }
                 }
             }
             if (page in listOf("Главная", "Галерея", "Инструменты", "Профиль")) {
@@ -108,7 +152,7 @@ private fun TopBar(title: String, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(destinations: List<Destination>, open: (String) -> Unit) {
+private fun HomeScreen(destinations: List<Destination>, onStartRecording: () -> Unit, open: (String) -> Unit) {
     val homeItems = destinations.filter { it.title in listOf("Галерея", "Voice Studio", "Видеоредактор", "Звуковая панель") }
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -125,7 +169,7 @@ private fun HomeScreen(destinations: List<Destination>, open: (String) -> Unit) 
             }
         }
         item {
-            Box(Modifier.fillMaxWidth().height(58.dp).background(Accent, RoundedCornerShape(30.dp)).clickable { open("Плавающая панель") }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(58.dp).background(Accent, RoundedCornerShape(30.dp)) .clickable { onStartRecording() }, contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.FiberManualRecord, null, tint = Color.White)
                     Text("  Начать запись", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -424,7 +468,7 @@ private fun SettingsScreen() {
     var mic by remember { mutableStateOf(true) }
     var systemAudio by remember { mutableStateOf(true) }
     var hideNotifications by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
         Text("Видео", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
         SettingRow("Разрешение", "1080p", "›")
         SettingRow("FPS", "60 FPS", "›")
