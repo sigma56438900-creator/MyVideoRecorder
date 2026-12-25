@@ -9,6 +9,9 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
@@ -17,19 +20,24 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class RecordingService : Service() {
     companion object {
@@ -47,9 +55,31 @@ class RecordingService : Service() {
     private var outputUri: Uri? = null
     private var outputDescriptor: android.os.ParcelFileDescriptor? = null
     private var windowManager: WindowManager? = null
-    private var overlay: LinearLayout? = null
+    private var overlay: FrameLayout? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var timerView: TextView? = null
+    private var pauseButton: TextView? = null
+    private var expanded = true
     private var paused = false
     private var isRecording = false
+    private var elapsedBeforePause = 0L
+    private var segmentStartedAt = 0L
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private val autoCollapseRunnable = Runnable {
+        if (isRecording && expanded) setExpanded(false)
+    }
+    private fun resetAutoCollapse() {
+        timerHandler.removeCallbacks(autoCollapseRunnable)
+        if (isRecording && expanded) timerHandler.postDelayed(autoCollapseRunnable, 5_000L)
+    }
+    private val timerRunnable = object : Runnable {
+        override fun run() {
+            if (isRecording) {
+                updateTimer()
+                timerHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -99,10 +129,15 @@ class RecordingService : Service() {
                 override fun onStop() {
                     stopRecording()
                 }
-            }, android.os.Handler(mainLooper))
+            }, Handler(mainLooper))
             prepareRecorder(micEnabled)
-            showOverlay()
             isRecording = true
+            paused = false
+            elapsedBeforePause = 0L
+            segmentStartedAt = SystemClock.elapsedRealtime()
+            showOverlay()
+            timerHandler.removeCallbacks(timerRunnable)
+            timerHandler.post(timerRunnable)
             updateNotification("Идёт запись экрана")
         } catch (error: Exception) {
             Toast.makeText(this, "Не удалось начать запись: ${error.localizedMessage}", Toast.LENGTH_LONG).show()
@@ -169,9 +204,11 @@ class RecordingService : Service() {
         if (!isRecording || paused) return
         try {
             recorder?.pause()
+            elapsedBeforePause += SystemClock.elapsedRealtime() - segmentStartedAt
             paused = true
             updateNotification("Запись на паузе")
             updateOverlayButtons()
+            updateTimer()
         } catch (_: Exception) {
             Toast.makeText(this, "Не удалось приостановить запись", Toast.LENGTH_SHORT).show()
         }
@@ -181,9 +218,12 @@ class RecordingService : Service() {
         if (!isRecording || !paused) return
         try {
             recorder?.resume()
+            segmentStartedAt = SystemClock.elapsedRealtime()
             paused = false
             updateNotification("Идёт запись экрана")
             updateOverlayButtons()
+            timerHandler.removeCallbacks(timerRunnable)
+            timerHandler.post(timerRunnable)
         } catch (_: Exception) {
             Toast.makeText(this, "Не удалось продолжить запись", Toast.LENGTH_SHORT).show()
         }
@@ -196,6 +236,7 @@ class RecordingService : Service() {
             return
         }
         isRecording = false
+        timerHandler.removeCallbacks(timerRunnable)
         try {
             recorder?.stop()
             outputUri?.let { uri ->
@@ -227,98 +268,218 @@ class RecordingService : Service() {
     private fun showOverlay() {
         if (!android.provider.Settings.canDrawOverlays(this)) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 8)
-            setBackgroundColor(android.graphics.Color.argb(225, 22, 21, 29))
-        }
-        val bubble = TextView(this).apply {
-            text = "●"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.rgb(245, 65, 115))
-            setPadding(12, 4, 12, 4)
-            setOnClickListener {
-                val controls = root.getChildAt(1)
-                controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }
-        }
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        controls.addView(controlButton("Ⅱ") { pauseRecording() })
-        controls.addView(controlButton("▶") { resumeRecording() })
-        controls.addView(controlButton("■") { stopRecording() })
-        controls.visibility = View.GONE
-        root.addView(bubble)
-        root.addView(controls)
-
-        val layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+        val root = FrameLayout(this)
+        val panelSize = dp(132)
+        val params = WindowManager.LayoutParams(
+            panelSize,
+            panelSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 18
-            y = 180
+            x = dp(12)
+            y = dp(180)
         }
-        root.setOnTouchListener(object : View.OnTouchListener {
-            private var startX = 0
-            private var startY = 0
+
+        fun addRadialButton(
+            label: String,
+            centerX: Int,
+            centerY: Int,
+            color: Int,
+            description: String,
+            action: () -> Unit
+        ): TextView {
+            val size = dp(32)
+            val button = circleButton(label, 32, color) {
+                resetAutoCollapse()
+                action()
+            }.apply {
+                contentDescription = description
+                textSize = 19f
+            }
+            root.addView(button, FrameLayout.LayoutParams(size, size).apply {
+                leftMargin = dp(centerX) - size / 2
+                topMargin = dp(centerY) - size / 2
+            })
+            return button
+        }
+
+        pauseButton = addRadialButton("Ⅱ", 66, 18, Color.rgb(45, 43, 55), "Пауза") {
+            if (paused) resumeRecording() else pauseRecording()
+        }
+        addRadialButton("■", 108, 42, Color.rgb(190, 43, 76), "Остановить и сохранить") {
+            stopRecording()
+        }
+        addRadialButton("✎", 108, 90, Color.rgb(45, 43, 55), "Рисование") {
+            Toast.makeText(this, "Рисование добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
+        addRadialButton("▣", 66, 114, Color.rgb(45, 43, 55), "Снимок экрана") {
+            Toast.makeText(this, "Снимок экрана добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
+        addRadialButton("◉", 24, 90, Color.rgb(45, 43, 55), "Лицевая камера") {
+            Toast.makeText(this, "Лицевую камеру добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
+        addRadialButton("⌘", 24, 42, Color.rgb(45, 43, 55), "Дополнительные инструменты") {
+            Toast.makeText(this, "Дополнительные инструменты добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        }
+
+        val center = TextView(this).apply {
+            text = "00:00"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = circleBackground(Color.rgb(28, 27, 36), Color.rgb(233, 45, 120), dp(2))
+            elevation = dp(8).toFloat()
+            setOnTouchListener(createDragTouchListener(root, params))
+        }
+        timerView = center
+        root.addView(center, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+
+        overlay = root
+        overlayParams = params
+        expanded = true
+        windowManager?.addView(root, params)
+        setExpanded(false)
+        updateTimer()
+    }
+
+    private fun createDragTouchListener(
+        view: View,
+        params: WindowManager.LayoutParams
+    ): View.OnTouchListener {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        return object : View.OnTouchListener {
             private var downX = 0f
             private var downY = 0f
+            private var initialX = 0
+            private var initialY = 0
+            private var dragging = false
+
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        startX = layoutParams.x
-                        startY = layoutParams.y
+                        resetAutoCollapse()
                         downX = event.rawX
                         downY = event.rawY
-                        return false
+                        initialX = params.x
+                        initialY = params.y
+                        dragging = false
+                        return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        layoutParams.x = (startX - (event.rawX - downX)).toInt()
-                        layoutParams.y = (startY + (event.rawY - downY)).toInt()
-                        windowManager?.updateViewLayout(root, layoutParams)
+                        resetAutoCollapse()
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (abs(dx) > touchSlop || abs(dy) > touchSlop) dragging = true
+                        if (dragging) {
+                            params.x = initialX - dx.toInt()
+                            params.y = (initialY + dy).toInt()
+                            windowManager?.updateViewLayout(view, params)
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragging) setExpanded(!expanded) else resetAutoCollapse()
                         return true
                     }
                 }
-                return false
+                return true
             }
-        })
-        overlay = root
-        windowManager?.addView(root, layoutParams)
+        }
     }
 
-    private fun controlButton(label: String, action: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            setPadding(13, 8, 13, 8)
-            setOnClickListener { action() }
+    private fun circleButton(
+        label: String,
+        sizeDp: Int,
+        color: Int,
+        action: () -> Unit
+    ): TextView = TextView(this).apply {
+        text = label
+        textSize = 21f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = circleBackground(color, Color.TRANSPARENT, 0)
+        elevation = dp(5).toFloat()
+        setOnClickListener { action() }
+        contentDescription = when (label) {
+            "Ⅱ" -> "Пауза"
+            "■" -> "Остановить и сохранить"
+            "⌘" -> "Инструменты"
+            else -> "Свернуть панель"
+        }
+    }
+
+    private fun circleBackground(fill: Int, stroke: Int, strokeWidth: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fill)
+            if (strokeWidth > 0) setStroke(strokeWidth, stroke)
         }
 
+    private fun setExpanded(value: Boolean) {
+        val root = overlay ?: return
+        val params = overlayParams ?: return
+        expanded = value
+        timerHandler.removeCallbacks(autoCollapseRunnable)
+        if (value) resetAutoCollapse()
+        params.width = if (value) dp(132) else dp(46)
+        params.height = if (value) dp(132) else dp(46)
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            child.visibility = if (value || child === timerView) View.VISIBLE else View.GONE
+        }
+        timerView?.apply {
+            textSize = if (value) 11f else 10f
+            background = circleBackground(
+                Color.rgb(28, 27, 36),
+                Color.rgb(233, 45, 120),
+                dp(2)
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                dp(46), dp(46),
+                if (value) Gravity.CENTER else Gravity.CENTER
+            )
+        }
+        try {
+            windowManager?.updateViewLayout(root, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateTimer() {
+        val elapsed = elapsedBeforePause +
+            if (isRecording && !paused) SystemClock.elapsedRealtime() - segmentStartedAt else 0L
+        val totalSeconds = (elapsed / 1000L).coerceAtLeast(0L)
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        timerView?.text = String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+
     private fun updateOverlayButtons() {
-        overlay?.let { root ->
-            val controls = root.getChildAt(1) as? LinearLayout ?: return
-            controls.getChildAt(0)?.alpha = if (paused) 0.45f else 1f
-            controls.getChildAt(1)?.alpha = if (paused) 1f else 0.45f
+        pauseButton?.apply {
+            text = if (paused) "▶" else "Ⅱ"
+            contentDescription = if (paused) "Продолжить запись" else "Пауза"
+            alpha = 1f
         }
     }
 
     private fun removeOverlay() {
+        timerHandler.removeCallbacks(timerRunnable)
+        timerHandler.removeCallbacks(autoCollapseRunnable)
         overlay?.let { view ->
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
         overlay = null
+        overlayParams = null
+        timerView = null
+        pauseButton = null
         windowManager = null
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -346,6 +507,7 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
+        timerHandler.removeCallbacks(timerRunnable)
         removeOverlay()
         super.onDestroy()
     }
