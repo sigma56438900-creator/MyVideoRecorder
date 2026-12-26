@@ -14,12 +14,19 @@ android {
         applicationId = "com.myvideorecorder"
         minSdk = 26
         targetSdk = 35
+        ndk { abiFilters += "arm64-v8a" }
         versionCode = 1
         versionName = "0.1.0"
     }
 
     buildFeatures {
         compose = true
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     androidResources {
@@ -42,8 +49,8 @@ android {
  // They are intentionally not committed to the source repository.
  val voiceLockAssetsDir = layout.projectDirectory.dir("src/main/assets/voice_lock").asFile
  val voiceLockModelDownloads = listOf(
-     "chunk_int8.ort" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-longcall-fd64x4-h256/final/chunk_int8.ort?download=true",
-     "enroll_fp16.onnx" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-longcall-fd64x4-h256/final/enroll_fp16.onnx?download=true"
+     "chunk_int8.ort" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-fd64x4-h256/final/chunk_int8.ort?download=true",
+     "enroll_fp16.onnx" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-fd64x4-h256/final/enroll_fp16.onnx?download=true"
  )
 
  val downloadVoiceLockModels by tasks.registering {
