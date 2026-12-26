@@ -1,8 +1,11 @@
-HarmoChrono Voice Lock
-Source: https://github.com/vovanphuc/HarmoChrono
-Model: https://huggingface.co/VoVanPhuc/HarmoChrono
-Runtime source license: Apache License 2.0 (see APACHE-2.0.txt).
-Pre-trained tse_16k/model_int8.onnx weights: CC BY-NC-SA 4.0.
-License: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
-Changes: Android/Kotlin streaming port and integration by this project.
-The pre-trained TSE weights are for non-commercial use only. Attribution and ShareAlike requirements apply.
+MyVideoRecorder includes the following third-party model assets:
+
+VoxLock distilled target-speaker extraction model
+Repository: https://huggingface.co/YamiSukkehirho/voxlock-distill
+Variant: x7-longcall-fd64x4-h256
+Files bundled at build time:
+- final/chunk_int8.ort
+- final/enroll_fp16.onnx
+License: Apache License 2.0
+
+VoxLock is based on the REAL-TSE challenge baseline and WeSep, and uses WeSpeaker's ECAPA speaker model. The model authors acknowledge LibriSpeech and the AMI Meeting Corpus. See the upstream model card for the full attribution and training details.
