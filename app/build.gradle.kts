@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -55,7 +57,7 @@ android {
              } else {
                  val temporary = File(voiceLockAssetsDir, "$name.download")
                  temporary.delete()
-                 val connection = java.net.URL(url).openConnection().apply {
+                 val connection = URL(url).openConnection().apply {
                      connectTimeout = 30_000
                      readTimeout = 180_000
                      setRequestProperty("User-Agent", "MyVideoRecorder-Android-Build")
