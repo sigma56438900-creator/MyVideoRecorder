@@ -7,6 +7,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
@@ -24,7 +25,8 @@ import kotlin.math.sin
 @OptIn(UnstableApi::class)
 internal class VoiceAudioRecorder(
     private val outputFile: File,
-    initialEffect: String
+    initialEffect: String,
+    initialNoiseReduction: Boolean = true
 ) {
     companion object {
         private const val SAMPLE_RATE = 44_100
@@ -36,8 +38,10 @@ internal class VoiceAudioRecorder(
     @Volatile private var running = false
     @Volatile private var paused = false
     @Volatile private var selectedEffect = initialEffect
+    @Volatile private var noiseReductionEnabled = initialNoiseReduction
 
     private var audioRecord: AudioRecord? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
     private var encoder: MediaCodec? = null
     private var muxer: MediaMuxer? = null
     private var audioTrack = -1
@@ -73,6 +77,14 @@ internal class VoiceAudioRecorder(
             "Не удалось инициализировать микрофон"
         }
 
+        if (noiseReductionEnabled && NoiseSuppressor.isAvailable()) {
+            try {
+                noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also { it.enabled = true }
+            } catch (_: Exception) {
+                noiseSuppressor = null
+            }
+        }
+
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         val format = MediaFormat.createAudioFormat(
             MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, CHANNEL_COUNT
@@ -91,6 +103,8 @@ internal class VoiceAudioRecorder(
             try { codec.stop() } catch (_: Exception) { }
             codec.release()
             record.release()
+            try { noiseSuppressor?.release() } catch (_: Exception) { }
+            noiseSuppressor = null
             audioMuxer.release()
             throw error
         }
@@ -104,6 +118,11 @@ internal class VoiceAudioRecorder(
 
     fun setEffect(effect: String) {
         selectedEffect = effect
+    }
+
+    fun setNoiseReduction(enabled: Boolean) {
+        noiseReductionEnabled = enabled
+        try { noiseSuppressor?.enabled = enabled } catch (_: Exception) { }
     }
 
     fun pause() {
@@ -125,6 +144,8 @@ internal class VoiceAudioRecorder(
         try { audioRecord?.stop() } catch (_: Exception) { }
         audioRecord?.release()
         audioRecord = null
+        try { noiseSuppressor?.release() } catch (_: Exception) { }
+        noiseSuppressor = null
         try { encoder?.stop() } catch (_: Exception) { }
         encoder?.release()
         encoder = null
