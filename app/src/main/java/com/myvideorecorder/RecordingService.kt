@@ -101,7 +101,8 @@ class RecordingService : Service() {
             ACTION_STOP -> stopRecording()
             ACTION_SET_VOICE_EFFECT -> {
                 val effect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
-                if (effectRecording) voiceAudioRecorder?.setEffect(effect)
+                if (isRecording && effectRecording) voiceAudioRecorder?.setEffect(effect)
+                else if (!isRecording) stopSelf()
             }
             ACTION_START -> startCapture(intent)
         }
