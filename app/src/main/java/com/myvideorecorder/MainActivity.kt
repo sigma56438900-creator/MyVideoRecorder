@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
@@ -35,6 +36,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF09090C)
 private val Panel = Color(0xFF17171D)
@@ -60,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 putExtra("micEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("mic_enabled", true))
                 putExtra("voiceEffect", getSharedPreferences("recorder_settings", MODE_PRIVATE).getString("voice_effect", "Обычный голос") ?: "Обычный голос")
                 putExtra("noiseReductionEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("noise_reduction_enabled", true))
+                putExtra("voiceIsolationEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("voice_lock_enabled", false))
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         } else {
@@ -111,6 +116,11 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
     var page by remember { mutableStateOf(initialPage) }
     var selectedEffect by remember { mutableStateOf(preferences.getString("voice_effect", "Обычный голос") ?: "Обычный голос") }
     var noiseReductionEnabled by remember { mutableStateOf(preferences.getBoolean("noise_reduction_enabled", true)) }
+    var voiceLockEnrolled by remember { mutableStateOf(VoiceLockEmbeddingStore.isEnrolled(context)) }
+    var voiceLockEnabled by remember { mutableStateOf(preferences.getBoolean("voice_lock_enabled", false) && voiceLockEnrolled) }
+    var voiceLockBusy by remember { mutableStateOf(false) }
+    var voiceLockStatus by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val destinations = listOf(
         Destination("Галерея", "Записи и скриншоты", Icons.Rounded.Collections, "Галерея"),
         Destination("Voice Studio", "Эффекты и обработка голоса", Icons.Rounded.GraphicEq, "Voice Studio"),
@@ -146,6 +156,10 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                     "Voice Studio" -> VoiceStudioScreen(
                         selectedEffect,
                         noiseReductionEnabled,
+                        voiceLockEnabled,
+                        voiceLockEnrolled,
+                        voiceLockBusy,
+                        voiceLockStatus,
                         selectEffect = {
                             selectedEffect = it
                             preferences.edit().putString("voice_effect", it).apply()
@@ -161,6 +175,42 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                                 action = RecordingService.ACTION_SET_NOISE_REDUCTION
                                 putExtra("noiseReductionEnabled", it)
                             })
+                        },
+                        setVoiceLockEnabled = {
+                            voiceLockEnabled = it
+                            preferences.edit().putBoolean("voice_lock_enabled", it).apply()
+                        },
+                        enrollVoice = {
+                            if (!voiceLockBusy) {
+                                voiceLockBusy = true
+                                voiceLockStatus = "Подготовка записи образца..."
+                                scope.launch {
+                                    try {
+                                        val encoderFile = withContext(Dispatchers.IO) {
+                                            VoiceLockModels.ensureSpeakerEncoder(context)
+                                        }
+                                        voiceLockStatus = "Говори обычным голосом примерно 5 секунд."
+                                        val embedding = withContext(Dispatchers.IO) {
+                                            VoiceLockEnrollment.recordAndEmbed(context, encoderFile)
+                                        }
+                                        VoiceLockEmbeddingStore.save(context, embedding)
+                                        voiceLockEnrolled = true
+                                        voiceLockEnabled = true
+                                        preferences.edit().putBoolean("voice_lock_enabled", true).apply()
+                                        voiceLockStatus = "Образец сохранён только на этом устройстве."
+                                    } catch (error: Exception) {
+                                        voiceLockStatus = error.message ?: "Не удалось записать образец голоса."
+                                    } finally {
+                                        voiceLockBusy = false
+                                    }
+                                }
+                            }
+                        },
+                        clearVoice = {
+                            VoiceLockEmbeddingStore.clear(context)
+                            voiceLockEnrolled = false
+                            voiceLockEnabled = false
+                            voiceLockStatus = "Образец удалён с устройства."
                         }
                     )
                     "Видеоредактор" -> EditorScreen()
@@ -307,9 +357,23 @@ private fun GalleryScreen() {
 private fun VoiceStudioScreen(
     effect: String,
     noiseReductionEnabled: Boolean,
+    voiceLockEnabled: Boolean,
+    voiceLockEnrolled: Boolean,
+    voiceLockBusy: Boolean,
+    voiceLockStatus: String,
     selectEffect: (String) -> Unit,
-    setNoiseReduction: (Boolean) -> Unit
+    setNoiseReduction: (Boolean) -> Unit,
+    setVoiceLockEnabled: (Boolean) -> Unit,
+    enrollVoice: () -> Unit,
+    clearVoice: () -> Unit
 ) {
+    val context = LocalContext.current
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) enrollVoice()
+        else Toast.makeText(context, "Для образца голоса нужен доступ к микрофону", Toast.LENGTH_LONG).show()
+    }
     val effects = listOf("Обычный голос", "Робот", "Мультяшный", "Анонимный", "Взрослый голос", "Низкий", "Высокий", "Инопланетянин", "Радио")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(Panel, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
@@ -326,7 +390,63 @@ private fun VoiceStudioScreen(
             }
             Switch(checked = noiseReductionEnabled, onCheckedChange = setNoiseReduction)
         }
-        Text("Работа шумоподавления зависит от поддержки аудиоэффекта на устройстве.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+        Text("Работа базового шумоподавления зависит от поддержки аудиоэффекта на устройстве.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+
+        Text("AI-изоляция моего голоса", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Panel, RoundedCornerShape(15.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Оставлять мой голос, подавлять чужую речь", color = Color.White, fontSize = 13.sp)
+                Text(
+                    if (voiceLockEnrolled) "Образец голоса готов" else "Сначала запиши образец голоса",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+            Switch(
+                checked = voiceLockEnabled,
+                enabled = voiceLockEnrolled && !voiceLockBusy,
+                onCheckedChange = setVoiceLockEnabled
+            )
+        }
+        Button(
+            onClick = {
+                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    enrollVoice()
+                } else {
+                    microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            enabled = !voiceLockBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (voiceLockEnrolled) "Перезаписать образец голоса" else "Записать образец голоса · 5 секунд")
+        }
+        if (voiceLockBusy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        }
+        if (voiceLockStatus.isNotBlank()) {
+            Text(voiceLockStatus, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (voiceLockEnrolled) {
+            TextButton(
+                onClick = clearVoice,
+                enabled = !voiceLockBusy,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Удалить образец голоса", color = Muted)
+            }
+        }
+        Text(
+            "Образец и обработка остаются на устройстве. Во время записи модель пытается выделять именно твой голос; полное удаление всех посторонних звуков не гарантируется.",
+            color = Muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+
         Text("Изменение голоса", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
         effects.forEachIndexed { index, name ->
             val selected = effect == name
