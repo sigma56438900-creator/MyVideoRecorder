@@ -5,13 +5,15 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Base64
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 internal data class VoiceLockModelFiles(
     val separator: File,
-    val speakerEncoder: File
+    val enrollment: File
 )
 
 internal object VoiceLockModels {
@@ -19,56 +21,69 @@ internal object VoiceLockModels {
         val directory = File(context.filesDir, "voice_lock_models").apply { mkdirs() }
         val separator = copyAssetIfNeeded(
             context,
-            "voice_lock/tse_16k_model_int8.onnx",
-            File(directory, "tse_16k_model_int8.onnx")
+            "voice_lock/chunk_int8.ort",
+            File(directory, "chunk_int8.ort")
         )
-        return VoiceLockModelFiles(separator, ensureSpeakerEncoder(context))
+        val enrollment = ensureEnrollmentModel(context)
+        return VoiceLockModelFiles(separator, enrollment)
     }
 
-    fun ensureSpeakerEncoder(context: Context): File {
+    fun ensureEnrollmentModel(context: Context): File {
         val directory = File(context.filesDir, "voice_lock_models").apply { mkdirs() }
         return copyAssetIfNeeded(
             context,
-            "voice_lock/campp_192.onnx",
-            File(directory, "campp_192.onnx")
+            "voice_lock/enroll_fp16.onnx",
+            File(directory, "enroll_fp16.onnx")
         )
     }
 
     private fun copyAssetIfNeeded(context: Context, assetName: String, destination: File): File {
-        if (destination.exists() && destination.length() > 0L) return destination
+        if (destination.exists() && destination.length() > 1_000_000L) return destination
         val temporary = File(destination.parentFile, destination.name + ".tmp")
         context.assets.open(assetName).use { input ->
             temporary.outputStream().use { output -> input.copyTo(output) }
         }
-        check(temporary.length() > 0L) { "Не удалось подготовить AI-модель" }
+        check(temporary.length() > 1_000_000L) { "Файл AI-модели неполный или повреждён." }
         if (destination.exists()) destination.delete()
-        check(temporary.renameTo(destination)) { "Не удалось сохранить AI-модель" }
+        check(temporary.renameTo(destination)) { "Не удалось сохранить AI-модель." }
         return destination
     }
 }
 
 internal object VoiceLockEmbeddingStore {
-    private const val KEY = "voice_lock_embedding"
-    private const val EMBEDDING_SIZE = 192
+    private const val KEY = "voice_lock_state"
 
-    fun save(context: Context, embedding: FloatArray) {
-        require(embedding.size == EMBEDDING_SIZE)
-        val bytes = ByteBuffer.allocate(EMBEDDING_SIZE * 4).order(ByteOrder.LITTLE_ENDIAN)
-        embedding.forEach(bytes::putFloat)
+    fun save(context: Context, state: VoiceLockState) {
+        val bytes = ByteArrayOutputStream().use { byteStream ->
+            DataOutputStream(byteStream).use { output ->
+                output.writeInt(3)
+                writeTensor(output, state.enrollN)
+                writeTensor(output, state.key)
+                writeTensor(output, state.value)
+            }
+            byteStream.toByteArray()
+        }
         context.getSharedPreferences("recorder_settings", Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY, Base64.encodeToString(bytes.array(), Base64.NO_WRAP))
+            .putString(KEY, Base64.encodeToString(bytes, Base64.NO_WRAP))
             .apply()
     }
 
-    fun load(context: Context): FloatArray? {
+    fun load(context: Context): VoiceLockState? {
         val encoded = context.getSharedPreferences("recorder_settings", Context.MODE_PRIVATE)
             .getString(KEY, null) ?: return null
         return try {
             val raw = Base64.decode(encoded, Base64.NO_WRAP)
-            if (raw.size != EMBEDDING_SIZE * 4) return null
-            val buffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-            FloatArray(EMBEDDING_SIZE) { buffer.float }
+            DataInputStream(ByteArrayInputStream(raw)).use { input ->
+                require(input.readInt() == 3)
+                val state = VoiceLockState(
+                    readTensor(input),
+                    readTensor(input),
+                    readTensor(input)
+                )
+                require(input.available() == 0)
+                state
+            }
         } catch (_: Exception) {
             null
         }
@@ -83,21 +98,40 @@ internal object VoiceLockEmbeddingStore {
     }
 
     fun isEnrolled(context: Context): Boolean = load(context) != null
+
+    private fun writeTensor(output: DataOutputStream, tensor: VoiceLockTensor) {
+        output.writeInt(tensor.shape.size)
+        tensor.shape.forEach(output::writeLong)
+        output.writeInt(tensor.values.size)
+        tensor.values.forEach(output::writeFloat)
+    }
+
+    private fun readTensor(input: DataInputStream): VoiceLockTensor {
+        val rank = input.readInt()
+        require(rank in 1..8)
+        val shape = LongArray(rank) { input.readLong() }
+        val valueCount = input.readInt()
+        require(valueCount in 1..200_000)
+        val expected = shape.fold(1L) { total, dimension -> total * dimension }
+        require(expected == valueCount.toLong())
+        val values = FloatArray(valueCount) { input.readFloat() }
+        return VoiceLockTensor(values, shape)
+    }
 }
 
 /**
- * Records a short reference locally and converts it to a speaker embedding.
- * The raw PCM buffer is discarded after the embedding is created.
+ * Records a short reference locally and converts it to VoxLock's speaker state.
+ * Only the derived state is stored; the raw microphone buffer is discarded.
  */
 internal object VoiceLockEnrollment {
-    fun recordAndEmbed(context: Context, encoderFile: File): FloatArray {
-        val sampleCount = VoiceLockProcessor.SAMPLE_RATE * VoiceLockProcessor.ENROLLMENT_SECONDS
+    fun recordAndEmbed(context: Context, enrollmentModel: File): VoiceLockState {
+        val sampleCount = VoiceLockProcessor.SAMPLE_RATE * VoiceLockProcessor.ENROLLMENT_RECORD_SECONDS
         val minBuffer = AudioRecord.getMinBufferSize(
             VoiceLockProcessor.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        check(minBuffer > 0) { "Микрофон не поддерживает запись образца" }
+        check(minBuffer > 0) { "Микрофон не поддерживает запись образца." }
 
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.MIC,
@@ -108,7 +142,7 @@ internal object VoiceLockEnrollment {
         )
         check(recorder.state == AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            "Не удалось включить микрофон"
+            "Не удалось включить микрофон."
         }
 
         val samples = ShortArray(sampleCount)
@@ -125,14 +159,10 @@ internal object VoiceLockEnrollment {
                 if (count < 0) error("Ошибка чтения микрофона: $count")
                 if (count > 0) filled += count
             }
+            return VoiceLockProcessor.createVoiceState(enrollmentModel, samples)
         } finally {
             try { recorder.stop() } catch (_: Exception) { }
             recorder.release()
-        }
-
-        return try {
-            VoiceLockProcessor.createEmbedding(encoderFile, samples)
-        } finally {
             samples.fill(0)
         }
     }
