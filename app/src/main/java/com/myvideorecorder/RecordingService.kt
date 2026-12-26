@@ -314,8 +314,8 @@ class RecordingService : Service() {
         addRadialButton("✎", 108, 90, Color.rgb(45, 43, 55), "Рисование") {
             Toast.makeText(this, "Рисование добавим отдельным этапом", Toast.LENGTH_SHORT).show()
         }
-        addRadialButton("▣", 66, 114, Color.rgb(45, 43, 55), "Снимок экрана") {
-            Toast.makeText(this, "Снимок экрана добавим отдельным этапом", Toast.LENGTH_SHORT).show()
+        addRadialButton("♫", 66, 114, Color.rgb(45, 43, 55), "Голосовые эффекты") {
+            openVoiceStudio()
         }
         addRadialButton("◉", 24, 90, Color.rgb(45, 43, 55), "Лицевая камера") {
             Toast.makeText(this, "Лицевую камеру добавим отдельным этапом", Toast.LENGTH_SHORT).show()
@@ -343,6 +343,14 @@ class RecordingService : Service() {
         windowManager?.addView(root, params)
         setExpanded(false)
         updateTimer()
+    }
+
+    private fun openVoiceStudio() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_OPEN_VOICE_STUDIO, true)
+        }
+        startActivity(intent)
     }
 
     private fun createDragTouchListener(
