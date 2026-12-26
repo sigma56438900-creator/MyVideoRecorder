@@ -8,7 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
 import androidx.media3.common.C
-import androidx.media3.common.UnstableApi
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import java.io.File
@@ -146,12 +146,8 @@ internal class VoiceAudioRecorder(
         val samples = ShortArray(2048)
         try {
             while (running) {
-                if (paused) {
-                    Thread.sleep(20L)
-                    continue
-                }
                 val count = record.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                if (count <= 0) continue
+                if (count <= 0 || paused) continue
                 val processed = process(samples, count)
                 if (processed.isNotEmpty()) {
                     queuePcm(codec, processed)
@@ -199,7 +195,7 @@ internal class VoiceAudioRecorder(
             sonic.setPitch(pitch)
             sonic.configure(inputFormat)
             sonicActive = sonic.isActive
-            if (sonicActive) sonic.flush(AudioProcessor.StreamMetadata.DEFAULT)
+            if (sonicActive) sonic.flush()
             processorEffect = effect
         }
 
