@@ -15,6 +15,9 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
+import android.media.MediaExtractor
+import android.media.MediaMuxer
+import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -35,6 +38,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
+import java.io.File
+import java.nio.ByteBuffer
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -45,6 +50,7 @@ class RecordingService : Service() {
         const val ACTION_PAUSE = "com.myvideorecorder.action.PAUSE"
         const val ACTION_RESUME = "com.myvideorecorder.action.RESUME"
         const val ACTION_STOP = "com.myvideorecorder.action.STOP"
+        const val ACTION_SET_VOICE_EFFECT = "com.myvideorecorder.action.SET_VOICE_EFFECT"
         private const val CHANNEL_ID = "screen_recording"
         private const val NOTIFICATION_ID = 41
     }
@@ -54,6 +60,10 @@ class RecordingService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var outputUri: Uri? = null
     private var outputDescriptor: android.os.ParcelFileDescriptor? = null
+    private var voiceAudioRecorder: VoiceAudioRecorder? = null
+    private var temporaryVideoFile: File? = null
+    private var temporaryAudioFile: File? = null
+    private var effectRecording = false
     private var windowManager: WindowManager? = null
     private var overlay: FrameLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
@@ -88,6 +98,10 @@ class RecordingService : Service() {
             ACTION_PAUSE -> pauseRecording()
             ACTION_RESUME -> resumeRecording()
             ACTION_STOP -> stopRecording()
+            ACTION_SET_VOICE_EFFECT -> {
+                val effect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
+                if (effectRecording) voiceAudioRecorder?.setEffect(effect)
+            }
             ACTION_START -> startCapture(intent)
         }
         return START_NOT_STICKY
@@ -97,6 +111,7 @@ class RecordingService : Service() {
         if (isRecording) return
         createNotificationChannel()
         val micEnabled = intent.getBooleanExtra("micEnabled", true)
+        val voiceEffect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
         val notification = buildNotification("Подготовка записи…")
         val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
             (if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -130,7 +145,7 @@ class RecordingService : Service() {
                     stopRecording()
                 }
             }, Handler(mainLooper))
-            prepareRecorder(micEnabled)
+            prepareRecorder(micEnabled, voiceEffect)
             isRecording = true
             paused = false
             elapsedBeforePause = 0L
@@ -145,7 +160,7 @@ class RecordingService : Service() {
         }
     }
 
-    private fun prepareRecorder(micEnabled: Boolean) {
+    private fun prepareRecorder(micEnabled: Boolean, voiceEffect: String) {
         val metrics = resources.displayMetrics
         val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
@@ -162,8 +177,15 @@ class RecordingService : Service() {
         }
         outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
             ?: error("Не удалось создать файл видео")
-        outputDescriptor = contentResolver.openFileDescriptor(outputUri!!, "w")
-            ?: error("Не удалось открыть файл видео")
+        effectRecording = micEnabled
+        if (effectRecording) {
+            temporaryVideoFile = File(cacheDir, "screen_${System.currentTimeMillis()}.mp4").also { it.delete() }
+            temporaryAudioFile = File(cacheDir, "voice_${System.currentTimeMillis()}.mp4").also { it.delete() }
+            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect)
+        } else {
+            outputDescriptor = contentResolver.openFileDescriptor(outputUri!!, "w")
+                ?: error("Не удалось открыть файл видео")
+        }
 
         val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else {
             @Suppress("DEPRECATION")
@@ -171,15 +193,16 @@ class RecordingService : Service() {
         }
         recorder = mediaRecorder
         mediaRecorder.apply {
-            if (micEnabled) setAudioSource(MediaRecorder.AudioSource.MIC)
+            if (micEnabled && !effectRecording) setAudioSource(MediaRecorder.AudioSource.MIC)
             setVideoSource(MediaRecorder.VideoSource.SURFACE)
             setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setOutputFile(outputDescriptor!!.fileDescriptor)
+            if (effectRecording) setOutputFile(temporaryVideoFile!!.absolutePath)
+            else setOutputFile(outputDescriptor!!.fileDescriptor)
             setVideoSize(width.coerceAtLeast(2), height.coerceAtLeast(2))
             setVideoFrameRate(30)
             setVideoEncodingBitRate(6_000_000)
             setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            if (micEnabled) {
+            if (micEnabled && !effectRecording) {
                 setAudioEncodingBitRate(128_000)
                 setAudioSamplingRate(44_100)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -197,6 +220,7 @@ class RecordingService : Service() {
             null,
             null
         )
+        if (effectRecording) voiceAudioRecorder?.start()
         mediaRecorder.start()
     }
 
@@ -204,6 +228,7 @@ class RecordingService : Service() {
         if (!isRecording || paused) return
         try {
             recorder?.pause()
+            voiceAudioRecorder?.pause()
             elapsedBeforePause += SystemClock.elapsedRealtime() - segmentStartedAt
             paused = true
             updateNotification("Запись на паузе")
@@ -218,6 +243,7 @@ class RecordingService : Service() {
         if (!isRecording || !paused) return
         try {
             recorder?.resume()
+            voiceAudioRecorder?.resume()
             segmentStartedAt = SystemClock.elapsedRealtime()
             paused = false
             updateNotification("Идёт запись экрана")
@@ -239,6 +265,14 @@ class RecordingService : Service() {
         timerHandler.removeCallbacks(timerRunnable)
         try {
             recorder?.stop()
+            if (effectRecording) {
+                voiceAudioRecorder?.stop()
+                muxRecordedTracks(
+                    temporaryVideoFile ?: error("Не найден временный видеофайл"),
+                    temporaryAudioFile ?: error("Не найдена аудиодорожка"),
+                    outputUri ?: error("Не найден файл результата")
+                )
+            }
             outputUri?.let { uri ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
@@ -252,6 +286,13 @@ class RecordingService : Service() {
             removeOverlay()
             virtualDisplay?.release()
             virtualDisplay = null
+            try { voiceAudioRecorder?.stop() } catch (_: Exception) { }
+            voiceAudioRecorder = null
+            temporaryVideoFile?.delete()
+            temporaryVideoFile = null
+            temporaryAudioFile?.delete()
+            temporaryAudioFile = null
+            effectRecording = false
             recorder?.reset()
             recorder?.release()
             recorder = null
@@ -263,6 +304,62 @@ class RecordingService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private fun muxRecordedTracks(videoFile: File, audioFile: File, destination: Uri) {
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        val descriptor = contentResolver.openFileDescriptor(destination, "w")
+            ?: error("Не удалось открыть итоговый видеофайл")
+        val muxer = MediaMuxer(descriptor.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var muxerStarted = false
+        try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+            val videoSourceTrack = (0 until videoExtractor.trackCount).firstOrNull {
+                videoExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            } ?: error("В записи не найдена видеодорожка")
+            val audioSourceTrack = (0 until audioExtractor.trackCount).firstOrNull {
+                audioExtractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: error("В записи не найдена аудиодорожка")
+            val videoTargetTrack = muxer.addTrack(videoExtractor.getTrackFormat(videoSourceTrack))
+            val audioTargetTrack = muxer.addTrack(audioExtractor.getTrackFormat(audioSourceTrack))
+            muxer.start()
+            muxerStarted = true
+            copyTrack(videoExtractor, videoSourceTrack, muxer, videoTargetTrack)
+            copyTrack(audioExtractor, audioSourceTrack, muxer, audioTargetTrack)
+        } finally {
+            if (muxerStarted) {
+                try { muxer.stop() } catch (_: Exception) { }
+            }
+            muxer.release()
+            videoExtractor.release()
+            audioExtractor.release()
+            descriptor.close()
+        }
+    }
+
+    private fun copyTrack(
+        extractor: MediaExtractor,
+        sourceTrack: Int,
+        muxer: MediaMuxer,
+        targetTrack: Int
+    ) {
+        extractor.selectTrack(sourceTrack)
+        val buffer = ByteBuffer.allocate(2 * 1024 * 1024)
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            buffer.clear()
+            val size = extractor.readSampleData(buffer, 0)
+            if (size < 0) break
+            info.offset = 0
+            info.size = size
+            info.presentationTimeUs = extractor.sampleTime
+            info.flags = extractor.sampleFlags
+            muxer.writeSampleData(targetTrack, buffer, info)
+            extractor.advance()
+        }
+        extractor.unselectTrack(sourceTrack)
     }
 
     private fun showOverlay() {
