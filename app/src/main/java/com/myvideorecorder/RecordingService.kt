@@ -52,6 +52,7 @@ class RecordingService : Service() {
         const val ACTION_RESUME = "com.myvideorecorder.action.RESUME"
         const val ACTION_STOP = "com.myvideorecorder.action.STOP"
         const val ACTION_SET_VOICE_EFFECT = "com.myvideorecorder.action.SET_VOICE_EFFECT"
+        const val ACTION_SET_NOISE_REDUCTION = "com.myvideorecorder.action.SET_NOISE_REDUCTION"
         private const val CHANNEL_ID = "screen_recording"
         private const val NOTIFICATION_ID = 41
     }
@@ -104,6 +105,11 @@ class RecordingService : Service() {
                 if (isRecording && effectRecording) voiceAudioRecorder?.setEffect(effect)
                 else if (!isRecording) stopSelf()
             }
+            ACTION_SET_NOISE_REDUCTION -> {
+                val enabled = intent.getBooleanExtra("noiseReductionEnabled", true)
+                if (isRecording && effectRecording) voiceAudioRecorder?.setNoiseReduction(enabled)
+                else if (!isRecording) stopSelf()
+            }
             ACTION_START -> startCapture(intent)
         }
         return START_NOT_STICKY
@@ -114,6 +120,7 @@ class RecordingService : Service() {
         createNotificationChannel()
         val micEnabled = intent.getBooleanExtra("micEnabled", true)
         val voiceEffect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
+        val noiseReductionEnabled = intent.getBooleanExtra("noiseReductionEnabled", true)
         val notification = buildNotification("Подготовка записи…")
         val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
             (if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -183,7 +190,7 @@ class RecordingService : Service() {
         if (effectRecording) {
             temporaryVideoFile = File(cacheDir, "screen_${System.currentTimeMillis()}.mp4").also { it.delete() }
             temporaryAudioFile = File(cacheDir, "voice_${System.currentTimeMillis()}.mp4").also { it.delete() }
-            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect)
+            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect, noiseReductionEnabled)
         } else {
             outputDescriptor = contentResolver.openFileDescriptor(outputUri!!, "w")
                 ?: error("Не удалось открыть файл видео")
