@@ -121,11 +121,9 @@ class RecordingService : Service() {
         val micEnabled = intent.getBooleanExtra("micEnabled", true)
         val voiceEffect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
         val noiseReductionEnabled = intent.getBooleanExtra("noiseReductionEnabled", true)
-        val voiceIsolationEnabled = micEnabled && intent.getBooleanExtra("voiceIsolationEnabled", false)
-        val voiceEmbedding = if (voiceIsolationEnabled) {
-            VoiceLockEmbeddingStore.load(this) ?: error("Сначала запиши образец своего голоса в Voice Studio")
-        } else null
-        val voiceModelFile = if (voiceIsolationEnabled) VoiceLockModels.ensureFiles(this).separator else null
+        var voiceIsolationEnabled = micEnabled && intent.getBooleanExtra("voiceIsolationEnabled", false)
+        var voiceEmbedding: VoiceLockState? = null
+        var voiceModelFile: File? = null
         val notification = buildNotification("Подготовка записи…")
         val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
             (if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -152,6 +150,25 @@ class RecordingService : Service() {
         }
 
         try {
+            if (voiceIsolationEnabled) {
+                try {
+                    voiceEmbedding = VoiceLockEmbeddingStore.load(this)
+                    check(voiceEmbedding != null) {
+                        "Профиль голоса не найден. AI-изоляция будет отключена для этой записи."
+                    }
+                    voiceModelFile = VoiceLockModels.ensureFiles(this).separator
+                } catch (error: Exception) {
+                    voiceIsolationEnabled = false
+                    voiceEmbedding = null
+                    voiceModelFile = null
+                    Toast.makeText(
+                        this,
+                        "AI-изоляция недоступна: ${error.localizedMessage ?: "ошибка модели"}. Запись продолжится без неё.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
             projection?.registerCallback(object : MediaProjection.Callback() {

@@ -114,6 +114,18 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("recorder_settings", android.content.Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf(initialPage) }
+    var pageHistory by remember { mutableStateOf(listOf<String>()) }
+    fun navigateTo(destination: String) {
+        if (destination != page) {
+            pageHistory = pageHistory + page
+            page = destination
+        }
+    }
+    fun navigateBack() {
+        val previousPage = pageHistory.lastOrNull() ?: "Главная"
+        pageHistory = if (pageHistory.isNotEmpty()) pageHistory.dropLast(1) else emptyList()
+        page = previousPage
+    }
     var selectedEffect by remember { mutableStateOf(preferences.getString("voice_effect", "Обычный голос") ?: "Обычный голос") }
     var noiseReductionEnabled by remember { mutableStateOf(preferences.getBoolean("noise_reduction_enabled", true)) }
     var voiceLockEnrolled by remember { mutableStateOf(VoiceLockEmbeddingStore.isEnrolled(context)) }
@@ -136,22 +148,36 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
     )
     Surface(Modifier.fillMaxSize(), color = Bg) {
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            if (page in listOf("Главная", "Галерея", "Инструменты", "Профиль")) {
-                TopBar(page) { page = "Настройки" }
+            if (page == "Главная") {
+                TopBar(page) { navigateTo("Настройки") }
             } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ArrowBack, "Назад", tint = Color.White,
-                        modifier = Modifier.clickable { page = "Главная" }.size(25.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clickable { navigateBack() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ArrowBack, "Назад", tint = Color.White,
+                            modifier = Modifier.size(25.dp))
+                    }
                     Text(page, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 14.dp))
+                    Spacer(Modifier.weight(1f))
+                    if (page in listOf("Галерея", "Инструменты", "Профиль")) {
+                        Icon(Icons.Rounded.Settings, "Настройки", tint = Color.White,
+                            modifier = Modifier.clickable { navigateTo("Настройки") }.size(24.dp))
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (page) {
-                    "Главная" -> HomeScreen(destinations, onStartRecording) { page = it }
+                    "Главная" -> HomeScreen(destinations, onStartRecording) { navigateTo(it) }
                     "Галерея" -> GalleryScreen()
-                    "Инструменты" -> ToolsScreen(destinations) { page = it }
+                    "Инструменты" -> ToolsScreen(destinations) { navigateTo(it) }
                     "Профиль" -> PremiumScreen()
                     "Voice Studio" -> VoiceStudioScreen(
                         selectedEffect,
@@ -222,11 +248,11 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                     "Обложки" -> ThumbnailScreen()
                     "Приватность" -> PrivacyScreen()
                     "Настройки" -> SettingsScreen()
-                    else -> HomeScreen(destinations, onStartRecording) { page = it }
+                    else -> HomeScreen(destinations, onStartRecording) { navigateTo(it) }
                 }
             }
             if (page in listOf("Главная", "Галерея", "Инструменты", "Профиль")) {
-                BottomNavigation(page) { page = it }
+                BottomNavigation(page) { navigateTo(it) }
             }
         }
     }
