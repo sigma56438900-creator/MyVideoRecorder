@@ -22,12 +22,16 @@ internal object VoiceLockModels {
             "voice_lock/tse_16k_model_int8.onnx",
             File(directory, "tse_16k_model_int8.onnx")
         )
-        val encoder = copyAssetIfNeeded(
+        return VoiceLockModelFiles(separator, ensureSpeakerEncoder(context))
+    }
+
+    fun ensureSpeakerEncoder(context: Context): File {
+        val directory = File(context.filesDir, "voice_lock_models").apply { mkdirs() }
+        return copyAssetIfNeeded(
             context,
             "voice_lock/campp_192.onnx",
             File(directory, "campp_192.onnx")
         )
-        return VoiceLockModelFiles(separator, encoder)
     }
 
     private fun copyAssetIfNeeded(context: Context, assetName: String, destination: File): File {
