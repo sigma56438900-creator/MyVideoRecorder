@@ -186,12 +186,12 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                                 voiceLockStatus = "Подготовка записи образца..."
                                 scope.launch {
                                     try {
-                                        val encoderFile = withContext(Dispatchers.IO) {
-                                            VoiceLockModels.ensureSpeakerEncoder(context)
+                                        val enrollmentModel = withContext(Dispatchers.IO) {
+                                            VoiceLockModels.ensureEnrollmentModel(context)
                                         }
-                                        voiceLockStatus = "Говори обычным голосом примерно 5 секунд."
+                                        voiceLockStatus = "Говори обычным голосом примерно 5 секунд, без музыки и телевизора."
                                         val embedding = withContext(Dispatchers.IO) {
-                                            VoiceLockEnrollment.recordAndEmbed(context, encoderFile)
+                                            VoiceLockEnrollment.recordAndEmbed(context, enrollmentModel)
                                         }
                                         VoiceLockEmbeddingStore.save(context, embedding)
                                         voiceLockEnrolled = true
