@@ -48,6 +48,8 @@ internal class VoiceAudioRecorder(
     private var previousInput = 0.0
     private var previousOutput = 0.0
     private var processorEffect = ""
+    private var sonicActive = false
+    private var stopCompleted = false
     private val sonic = SonicAudioProcessor()
     private val inputFormat = AudioProcessor.AudioFormat(
         SAMPLE_RATE, CHANNEL_COUNT, C.ENCODING_PCM_16BIT
@@ -113,6 +115,7 @@ internal class VoiceAudioRecorder(
     }
 
     fun stop(): File {
+        if (stopCompleted) return outputFile
         running = false
         captureThread?.join(5_000L)
         if (captureThread?.isAlive == true) {
@@ -133,6 +136,7 @@ internal class VoiceAudioRecorder(
         check(outputFile.exists() && outputFile.length() > 0L) {
             "Не удалось создать аудиодорожку"
         }
+        stopCompleted = true
         return outputFile
     }
 
@@ -152,6 +156,20 @@ internal class VoiceAudioRecorder(
                 if (processed.isNotEmpty()) {
                     queuePcm(codec, processed)
                     drainEncoder(codec, endOfStream = false)
+                }
+            }
+            if (sonicActive) {
+                sonic.queueEndOfStream()
+                while (!sonic.isEnded) {
+                    val pending = sonic.output
+                    if (pending.hasRemaining()) {
+                        val tail = ByteArray(pending.remaining())
+                        pending.get(tail)
+                        queuePcm(codec, tail)
+                        drainEncoder(codec, endOfStream = false)
+                    } else {
+                        Thread.sleep(2L)
+                    }
                 }
             }
             queueEndOfStream(codec)
@@ -180,7 +198,8 @@ internal class VoiceAudioRecorder(
             sonic.setSpeed(1.0f)
             sonic.setPitch(pitch)
             sonic.configure(inputFormat)
-            if (sonic.isActive) sonic.flush(AudioProcessor.StreamMetadata.DEFAULT)
+            sonicActive = sonic.isActive
+            if (sonicActive) sonic.flush(AudioProcessor.StreamMetadata.DEFAULT)
             processorEffect = effect
         }
 
@@ -226,7 +245,7 @@ internal class VoiceAudioRecorder(
 
     private fun queuePcm(codec: MediaCodec, bytes: ByteArray) {
         var offset = 0
-        while (offset < bytes.size && running) {
+        while (offset < bytes.size) {
             val inputIndex = codec.dequeueInputBuffer(10_000L)
             if (inputIndex < 0) {
                 drainEncoder(codec, endOfStream = false)
