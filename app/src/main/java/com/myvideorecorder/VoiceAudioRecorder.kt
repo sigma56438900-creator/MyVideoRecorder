@@ -26,7 +26,11 @@ import kotlin.math.sin
 internal class VoiceAudioRecorder(
     private val outputFile: File,
     initialEffect: String,
-    initialNoiseReduction: Boolean = true
+    initialNoiseReduction: Boolean = true,
+    private val initialVoiceIsolation: Boolean = false,
+    private val initialVoiceState: VoiceLockState? = null,
+    private val voiceModelFile: File? = null,
+    private val onVoiceIsolationFallback: (String) -> Unit = {}
 ) {
     companion object {
         private const val SAMPLE_RATE = 44_100
@@ -42,6 +46,7 @@ internal class VoiceAudioRecorder(
 
     private var audioRecord: AudioRecord? = null
     private var noiseSuppressor: NoiseSuppressor? = null
+    @Volatile private var voiceLockPipeline: VoiceLockAudioPipeline? = null
     private var encoder: MediaCodec? = null
     private var muxer: MediaMuxer? = null
     private var audioTrack = -1
@@ -77,7 +82,7 @@ internal class VoiceAudioRecorder(
             "Не удалось инициализировать микрофон"
         }
 
-        if (noiseReductionEnabled && NoiseSuppressor.isAvailable()) {
+        if (!initialVoiceIsolation && noiseReductionEnabled && NoiseSuppressor.isAvailable()) {
             try {
                 noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also { it.enabled = true }
             } catch (_: Exception) {
@@ -98,6 +103,15 @@ internal class VoiceAudioRecorder(
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
+            if (initialVoiceIsolation) {
+                val state = requireNotNull(initialVoiceState) {
+                    "Сначала запиши образец своего голоса в Voice Studio."
+                }
+                val model = requireNotNull(voiceModelFile) {
+                    "Файл модели AI-изоляции не подготовлен."
+                }
+                voiceLockPipeline = VoiceLockAudioPipeline(VoiceLockProcessor(model, state))
+            }
             record.startRecording()
         } catch (error: Exception) {
             try { codec.stop() } catch (_: Exception) { }
@@ -105,6 +119,8 @@ internal class VoiceAudioRecorder(
             record.release()
             try { noiseSuppressor?.release() } catch (_: Exception) { }
             noiseSuppressor = null
+            try { voiceLockPipeline?.close() } catch (_: Exception) { }
+            voiceLockPipeline = null
             audioMuxer.release()
             throw error
         }
@@ -122,7 +138,9 @@ internal class VoiceAudioRecorder(
 
     fun setNoiseReduction(enabled: Boolean) {
         noiseReductionEnabled = enabled
-        try { noiseSuppressor?.enabled = enabled } catch (_: Exception) { }
+        if (!initialVoiceIsolation) {
+            try { noiseSuppressor?.enabled = enabled } catch (_: Exception) { }
+        }
     }
 
     fun pause() {
@@ -144,6 +162,8 @@ internal class VoiceAudioRecorder(
         try { audioRecord?.stop() } catch (_: Exception) { }
         audioRecord?.release()
         audioRecord = null
+        try { voiceLockPipeline?.close() } catch (_: Exception) { }
+        voiceLockPipeline = null
         try { noiseSuppressor?.release() } catch (_: Exception) { }
         noiseSuppressor = null
         try { encoder?.stop() } catch (_: Exception) { }
@@ -165,16 +185,71 @@ internal class VoiceAudioRecorder(
         val record = audioRecord ?: return
         val codec = encoder ?: return
         val samples = ShortArray(2048)
+        var slowVoiceIsolationBlocks = 0
         try {
             while (running) {
                 val count = record.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
                 if (count <= 0 || paused) continue
-                val processed = process(samples, count)
-                if (processed.isNotEmpty()) {
-                    queuePcm(codec, processed)
-                    drainEncoder(codec, endOfStream = false)
+
+                val pipeline = voiceLockPipeline
+                if (pipeline == null) {
+                    writeProcessed(codec, process(samples, count))
+                    continue
+                }
+
+                val startedAt = System.nanoTime()
+                try {
+                    val isolated = pipeline.process(samples, count)
+                    if (isolated.isNotEmpty()) {
+                        writeProcessed(codec, process(isolated, isolated.size))
+                    }
+
+                    val inputDurationNs = count.toLong() * 1_000_000_000L / SAMPLE_RATE
+                    val processingDurationNs = System.nanoTime() - startedAt
+                    if (processingDurationNs > inputDurationNs * 3L / 2L) {
+                        slowVoiceIsolationBlocks++
+                    } else {
+                        slowVoiceIsolationBlocks = 0
+                    }
+
+                    if (slowVoiceIsolationBlocks >= 4) {
+                        val tail = pipeline.flush()
+                        if (tail.isNotEmpty()) {
+                            writeProcessed(codec, process(tail, tail.size))
+                        }
+                        pipeline.close()
+                        voiceLockPipeline = null
+                        onVoiceIsolationFallback(
+                            "AI-изоляция отключена: телефон не успевает обрабатывать звук в реальном времени. Запись продолжится без неё."
+                        )
+                    }
+                } catch (error: Exception) {
+                    try { pipeline.close() } catch (_: Exception) { }
+                    voiceLockPipeline = null
+                    onVoiceIsolationFallback(
+                        "AI-изоляция не сработала: ${error.message ?: "ошибка модели"}. Запись продолжится без неё."
+                    )
+                    writeProcessed(codec, process(samples, count))
                 }
             }
+
+            val remainingPipeline = voiceLockPipeline
+            if (remainingPipeline != null) {
+                try {
+                    val tail = remainingPipeline.flush()
+                    if (tail.isNotEmpty()) {
+                        writeProcessed(codec, process(tail, tail.size))
+                    }
+                } catch (error: Exception) {
+                    onVoiceIsolationFallback(
+                        "Не удалось обработать последние аудиоданные: ${error.message ?: "ошибка модели"}."
+                    )
+                } finally {
+                    try { remainingPipeline.close() } catch (_: Exception) { }
+                    voiceLockPipeline = null
+                }
+            }
+
             if (sonicActive) {
                 sonic.queueEndOfStream()
                 while (!sonic.isEnded) {
@@ -195,6 +270,13 @@ internal class VoiceAudioRecorder(
             Thread.currentThread().interrupt()
         } catch (_: Exception) {
             running = false
+        }
+    }
+
+    private fun writeProcessed(codec: MediaCodec, bytes: ByteArray) {
+        if (bytes.isNotEmpty()) {
+            queuePcm(codec, bytes)
+            drainEncoder(codec, endOfStream = false)
         }
     }
 
