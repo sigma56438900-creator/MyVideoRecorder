@@ -154,7 +154,7 @@ class RecordingService : Service() {
                     stopRecording()
                 }
             }, Handler(mainLooper))
-            prepareRecorder(micEnabled, voiceEffect)
+            prepareRecorder(micEnabled, voiceEffect, noiseReductionEnabled)
             isRecording = true
             paused = false
             elapsedBeforePause = 0L
@@ -169,7 +169,7 @@ class RecordingService : Service() {
         }
     }
 
-    private fun prepareRecorder(micEnabled: Boolean, voiceEffect: String) {
+    private fun prepareRecorder(micEnabled: Boolean, voiceEffect: String, noiseReductionEnabled: Boolean) {
         val metrics = resources.displayMetrics
         val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
