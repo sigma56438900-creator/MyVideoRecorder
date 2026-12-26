@@ -45,12 +45,12 @@ android {
 }
 
 
- // VoxLock weights are downloaded during the build and bundled for offline use.
+ // Long-call tuned VoxLock weights are downloaded during the build and bundled for offline use.
  // They are intentionally not committed to the source repository.
  val voiceLockAssetsDir = layout.projectDirectory.dir("src/main/assets/voice_lock").asFile
  val voiceLockModelDownloads = listOf(
-     "chunk_int8.ort" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-fd64x4-h256/final/chunk_int8.ort?download=true",
-     "enroll_fp16.onnx" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-fd64x4-h256/final/enroll_fp16.onnx?download=true"
+     "chunk_int8.ort" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-longcall-fd64x4-h256/final/chunk_int8.ort?download=true",
+     "enroll_fp16.onnx" to "https://huggingface.co/YamiSukkehirho/voxlock-distill/resolve/main/x7-longcall-fd64x4-h256/final/enroll_fp16.onnx?download=true"
  )
 
  val downloadVoiceLockModels by tasks.registering {
