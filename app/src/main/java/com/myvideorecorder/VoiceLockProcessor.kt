@@ -128,7 +128,8 @@ internal class VoiceLockProcessor(
         }
 
         private fun readTensor(result: OrtSession.Result, name: String): VoiceLockTensor {
-            val tensor = result.get(name).orElseThrow() as OnnxTensor
+            val tensor = result.get(name).orElse(null) as? OnnxTensor
+                ?: error("Модель VoxLock не вернула выход $name.")
             val valuesBuffer = tensor.floatBuffer.duplicate()
             valuesBuffer.rewind()
             val values = FloatArray(valuesBuffer.remaining())
@@ -143,6 +144,8 @@ internal class VoiceLockProcessor(
     private val voiceN: OnnxTensor
     private val voiceK: OnnxTensor
     private val voiceV: OnnxTensor
+    private val hShape: LongArray
+    private val cShape: LongArray
     private var h: FloatArray
     private var c: FloatArray
     private var inputBuffer: FloatArray? = null
@@ -168,14 +171,16 @@ internal class VoiceLockProcessor(
             options.close()
         }
 
-        val stateInfo = session.inputInfo["h"]?.info as? TensorInfo
-            ?: throw IllegalStateException("Модель VoxLock не содержит состояние h.")
-        val stateShape = stateInfo.shape.map { dimension ->
+        hShape = (session.inputInfo["h"]?.info as? TensorInfo)?.shape?.map { dimension ->
             if (dimension > 0) dimension else 1L
-        }.toLongArray()
-        val stateSize = stateShape.fold(1L) { total, dimension -> total * dimension }.toInt()
-        h = FloatArray(stateSize)
-        c = FloatArray(stateSize)
+        }?.toLongArray() ?: throw IllegalStateException("Модель VoxLock не содержит состояние h.")
+        cShape = (session.inputInfo["c"]?.info as? TensorInfo)?.shape?.map { dimension ->
+            if (dimension > 0) dimension else 1L
+        }?.toLongArray() ?: throw IllegalStateException("Модель VoxLock не содержит состояние c.")
+        val hSize = hShape.fold(1L) { total, dimension -> total * dimension }.toInt()
+        val cSize = cShape.fold(1L) { total, dimension -> total * dimension }.toInt()
+        h = FloatArray(hSize)
+        c = FloatArray(cSize)
 
         voiceN = createTensor(environment, voiceState.enrollN.values, voiceState.enrollN.shape)
         voiceK = createTensor(environment, voiceState.key.values, voiceState.key.shape)
@@ -287,11 +292,8 @@ internal class VoiceLockProcessor(
 
     private fun runModel(segment: FloatArray, frameCount: Int): FloatArray {
         val wav = createTensor(environment, segment, longArrayOf(1, segment.size.toLong()))
-        val stateShape = (session.inputInfo["h"]?.info as TensorInfo).shape.map {
-            if (it > 0) it else 1L
-        }.toLongArray()
-        val hTensor = createTensor(environment, h, stateShape)
-        val cTensor = createTensor(environment, c, stateShape)
+        val hTensor = createTensor(environment, h, hShape)
+        val cTensor = createTensor(environment, c, cShape)
         try {
             val result = session.run(
                 mapOf(
