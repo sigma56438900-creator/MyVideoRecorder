@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaMuxer
 import android.media.MediaFormat
