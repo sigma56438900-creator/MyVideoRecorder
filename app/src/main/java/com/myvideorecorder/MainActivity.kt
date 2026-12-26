@@ -47,6 +47,10 @@ private val Accent = Brush.horizontalGradient(listOf(Color(0xFFE52E78), Color(0x
 private data class Destination(val title: String, val detail: String, val icon: ImageVector, val route: String)
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN_VOICE_STUDIO = "com.myvideorecorder.extra.OPEN_VOICE_STUDIO"
+    }
+
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
             val serviceIntent = Intent(this, RecordingService::class.java).apply {
@@ -68,7 +72,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { RecorderDesignApp(onStartRecording = { beginRecording() }) } }
+        setContent {
+            MaterialTheme {
+                RecorderDesignApp(
+                    initialPage = if (intent.getBooleanExtra(EXTRA_OPEN_VOICE_STUDIO, false)) "Voice Studio" else "Главная",
+                    onStartRecording = { beginRecording() }
+                )
+            }
+        }
     }
 
     private fun beginRecording() {
@@ -92,8 +103,8 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RecorderDesignApp(onStartRecording: () -> Unit) {
-    var page by remember { mutableStateOf("Главная") }
+private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit) {
+    var page by remember { mutableStateOf(initialPage) }
     var selectedEffect by remember { mutableStateOf("Робот") }
     val destinations = listOf(
         Destination("Галерея", "Записи и скриншоты", Icons.Rounded.Collections, "Галерея"),
@@ -271,7 +282,7 @@ private fun GalleryScreen() {
 @Composable
 private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
     var intensity by remember { mutableStateOf(0.70f) }
-    val effects = listOf("Робот", "Мультяшный", "Низкий", "Высокий", "Инопланетянин", "Радио")
+    val effects = listOf("Обычный голос", "Робот", "Мультяшный", "Анонимный", "Взрослый голос", "Низкий", "Высокий", "Инопланетянин", "Радио")
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(Panel, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
             Text("〰  〰〰〰〰  〰〰〰  〰", color = Pink, fontSize = 24.sp)
@@ -281,7 +292,21 @@ private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
             val selected = effect == name
             Row(Modifier.fillMaxWidth().padding(bottom = 7.dp).background(if (selected) Pink.copy(alpha = 0.13f) else Panel, RoundedCornerShape(15.dp))
                 .clickable { selectEffect(name) }.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(listOf("🤖", "🐱", "〰", "↑", "👽", "▣")[index], fontSize = 20.sp, modifier = Modifier.width(38.dp))
+                Text(
+                    when (name) {
+                        "Обычный голос" -> "🎙"
+                        "Робот" -> "🤖"
+                        "Мультяшный" -> "🐱"
+                        "Анонимный" -> "◈"
+                        "Взрослый голос" -> "▾"
+                        "Низкий" -> "〰"
+                        "Высокий" -> "↑"
+                        "Инопланетянин" -> "👽"
+                        else -> "▣"
+                    },
+                    fontSize = 20.sp,
+                    modifier = Modifier.width(38.dp)
+                )
                 Text(name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 if (selected) Icon(Icons.Rounded.Check, null, tint = Pink)
             }
@@ -295,7 +320,12 @@ private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
             Icon(Icons.Rounded.PlayArrow, null, tint = Pink)
             Text("  Прослушать", color = Color.White)
         }
-        Text("Предпрослушивание пока демонстрационное.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+        Text(
+            "Пока это экран выбора эффектов. Обработка голоса в реальном времени ещё не подключена.",
+            color = Muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 9.dp)
+        )
     }
 }
 
