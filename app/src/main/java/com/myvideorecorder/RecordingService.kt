@@ -174,7 +174,14 @@ class RecordingService : Service() {
         }
     }
 
-    private fun prepareRecorder(\n        micEnabled: Boolean,\n        voiceEffect: String,\n        noiseReductionEnabled: Boolean,\n        voiceIsolationEnabled: Boolean,\n        voiceEmbedding: FloatArray?,\n        voiceModelFile: File?\n    ) {
+    private fun prepareRecorder(
+        micEnabled: Boolean,
+        voiceEffect: String,
+        noiseReductionEnabled: Boolean,
+        voiceIsolationEnabled: Boolean,
+        voiceEmbedding: VoiceLockState?,
+        voiceModelFile: File?
+    ) {
         val metrics = resources.displayMetrics
         val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
@@ -195,7 +202,19 @@ class RecordingService : Service() {
         if (effectRecording) {
             temporaryVideoFile = File(cacheDir, "screen_${System.currentTimeMillis()}.mp4").also { it.delete() }
             temporaryAudioFile = File(cacheDir, "voice_${System.currentTimeMillis()}.mp4").also { it.delete() }
-            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect, noiseReductionEnabled, voiceIsolationEnabled, voiceEmbedding, voiceModelFile)
+            voiceAudioRecorder = VoiceAudioRecorder(
+                temporaryAudioFile!!,
+                voiceEffect,
+                noiseReductionEnabled,
+                voiceIsolationEnabled,
+                voiceEmbedding,
+                voiceModelFile,
+                onVoiceIsolationFallback = { message ->
+                    Handler(mainLooper).post {
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            )
         } else {
             outputDescriptor = contentResolver.openFileDescriptor(outputUri!!, "w")
                 ?: error("Не удалось открыть файл видео")
