@@ -151,10 +151,19 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
             if (page == "Главная") {
                 TopBar(page) { navigateTo("Настройки") }
             } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ArrowBack, "Назад", tint = Color.White,
-                        modifier = Modifier.clickable { navigateBack() }.size(25.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clickable { navigateBack() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ArrowBack, "Назад", tint = Color.White,
+                            modifier = Modifier.size(25.dp))
+                    }
                     Text(page, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 14.dp))
                     Spacer(Modifier.weight(1f))
