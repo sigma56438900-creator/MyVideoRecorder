@@ -121,6 +121,11 @@ class RecordingService : Service() {
         val micEnabled = intent.getBooleanExtra("micEnabled", true)
         val voiceEffect = intent.getStringExtra("voiceEffect") ?: "Обычный голос"
         val noiseReductionEnabled = intent.getBooleanExtra("noiseReductionEnabled", true)
+        val voiceIsolationEnabled = micEnabled && intent.getBooleanExtra("voiceIsolationEnabled", false)
+        val voiceEmbedding = if (voiceIsolationEnabled) {
+            VoiceLockEmbeddingStore.load(this) ?: error("Сначала запиши образец своего голоса в Voice Studio")
+        } else null
+        val voiceModelFile = if (voiceIsolationEnabled) VoiceLockModels.ensureFiles(this).separator else null
         val notification = buildNotification("Подготовка записи…")
         val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
             (if (micEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -154,7 +159,7 @@ class RecordingService : Service() {
                     stopRecording()
                 }
             }, Handler(mainLooper))
-            prepareRecorder(micEnabled, voiceEffect, noiseReductionEnabled)
+            prepareRecorder(micEnabled, voiceEffect, noiseReductionEnabled, voiceIsolationEnabled, voiceEmbedding, voiceModelFile)
             isRecording = true
             paused = false
             elapsedBeforePause = 0L
@@ -169,7 +174,7 @@ class RecordingService : Service() {
         }
     }
 
-    private fun prepareRecorder(micEnabled: Boolean, voiceEffect: String, noiseReductionEnabled: Boolean) {
+    private fun prepareRecorder(\n        micEnabled: Boolean,\n        voiceEffect: String,\n        noiseReductionEnabled: Boolean,\n        voiceIsolationEnabled: Boolean,\n        voiceEmbedding: FloatArray?,\n        voiceModelFile: File?\n    ) {
         val metrics = resources.displayMetrics
         val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = ((metrics.widthPixels * scale).toInt() / 2) * 2
@@ -190,7 +195,7 @@ class RecordingService : Service() {
         if (effectRecording) {
             temporaryVideoFile = File(cacheDir, "screen_${System.currentTimeMillis()}.mp4").also { it.delete() }
             temporaryAudioFile = File(cacheDir, "voice_${System.currentTimeMillis()}.mp4").also { it.delete() }
-            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect, noiseReductionEnabled)
+            voiceAudioRecorder = VoiceAudioRecorder(temporaryAudioFile!!, voiceEffect, noiseReductionEnabled, voiceIsolationEnabled, voiceEmbedding, voiceModelFile)
         } else {
             outputDescriptor = contentResolver.openFileDescriptor(outputUri!!, "w")
                 ?: error("Не удалось открыть файл видео")
