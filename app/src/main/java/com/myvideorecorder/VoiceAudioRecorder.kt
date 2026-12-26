@@ -82,9 +82,14 @@ internal class VoiceAudioRecorder(
             "Не удалось инициализировать микрофон"
         }
 
-        if (!initialVoiceIsolation && noiseReductionEnabled && NoiseSuppressor.isAvailable()) {
+        // Apply Android's optional microphone noise suppressor before VoxLock.
+        // The existing Noise Reduction toggle controls this pre-filter for both
+        // normal recording and AI Voice Lock sessions.
+        if (noiseReductionEnabled && NoiseSuppressor.isAvailable()) {
             try {
-                noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also { it.enabled = true }
+                noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.also {
+                    it.enabled = true
+                }
             } catch (_: Exception) {
                 noiseSuppressor = null
             }
@@ -138,9 +143,7 @@ internal class VoiceAudioRecorder(
 
     fun setNoiseReduction(enabled: Boolean) {
         noiseReductionEnabled = enabled
-        if (!initialVoiceIsolation) {
-            try { noiseSuppressor?.enabled = enabled } catch (_: Exception) { }
-        }
+        try { noiseSuppressor?.enabled = enabled } catch (_: Exception) { }
     }
 
     fun pause() {
