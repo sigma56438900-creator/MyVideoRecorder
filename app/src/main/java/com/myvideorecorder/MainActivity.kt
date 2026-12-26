@@ -239,7 +239,7 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                     "Обложки" -> ThumbnailScreen()
                     "Приватность" -> PrivacyScreen()
                     "Настройки" -> SettingsScreen()
-                    else -> HomeScreen(destinations, onStartRecording) { page = it }
+                    else -> HomeScreen(destinations, onStartRecording) { navigateTo(it) }
                 }
             }
             if (page in listOf("Главная", "Галерея", "Инструменты", "Профиль")) {
