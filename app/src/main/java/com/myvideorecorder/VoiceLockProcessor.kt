@@ -10,526 +10,355 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.floor
-import kotlin.math.ln
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
-import kotlin.math.sin
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+internal data class VoiceLockTensor(
+    val values: FloatArray,
+    val shape: LongArray
+)
+
+internal data class VoiceLockState(
+    val enrollN: VoiceLockTensor,
+    val key: VoiceLockTensor,
+    val value: VoiceLockTensor
+)
+
 /**
- * Speaker-conditioned, offline Voice Lock inference.
+ * Streaming VoxLock target-speaker extraction.
  *
- * The model and CAM++ encoder are loaded from app-private files. The speaker
- * embedding is held only in this instance's memory; callers own its storage.
- * Input/output audio is mono PCM at 16 kHz, in normalized Float samples.
+ * The model receives 16 kHz mono float audio and a locally enrolled voice state.
+ * It returns the enrolled speaker while suppressing other speakers and background audio.
  */
 internal class VoiceLockProcessor(
     modelFile: File,
-    private val embedding: FloatArray,
+    voiceState: VoiceLockState,
     threads: Int = 4
 ) : Closeable {
     companion object {
         const val SAMPLE_RATE = 16_000
-        const val HOP = 160
-        const val ENROLLMENT_SECONDS = 5
-        private const val N_FFT = 640
-        private const val N_BINS = 321
-        private const val PAD_LEFT = N_FFT - HOP
-        private const val LOOKAHEAD = 2
-        private const val EMBEDDING_SIZE = 192
+        const val ENROLLMENT_RECORD_SECONDS = 5
+        private const val ENROLLMENT_SECONDS = 3
+        private const val HOP = 256
+        private const val NFFT = 512
+        private const val PAD = 256
+        private const val MAX_FRAMES_PER_RUN = 100
+        private const val GAIN = -0.5f
+        private val WINDOW_SQUARED = FloatArray(NFFT) { index ->
+            val hann = 0.5 - 0.5 * kotlin.math.cos(2.0 * PI * index / NFFT)
+            (hann * hann).toFloat()
+        }
 
-        /**
-         * Creates a CAM++ speaker embedding from a clean 16 kHz mono sample.
-         * The caller should record the sample locally and discard the PCM after
-         * this method returns. No network access is used.
-         */
-        fun createEmbedding(encoderFile: File, pcm16: ShortArray): FloatArray {
-            require(pcm16.size >= SAMPLE_RATE * 2) { "Нужно записать голос не менее двух секунд" }
-            val samples = FloatArray(pcm16.size) { pcm16[it] / 32768.0f }
-            val features = computeFbank80(samples)
+        fun createVoiceState(enrollmentModel: File, pcm16: ShortArray): VoiceLockState {
+            val sample = loudestThreeSeconds(pcm16)
+            val normalized = FloatArray(sample.size) { sample[it] / 32768f }
             val env = OrtEnvironment.getEnvironment()
             val options = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(2)
                 setInterOpNumThreads(1)
             }
-            env.createSession(encoderFile.absolutePath, options).use { encoder ->
-                val inputName = encoder.inputNames.first()
-                val featureBuffer = directFloatBuffer(features.size).apply {
-                    put(features)
-                    position(0)
+            val session = try {
+                env.createSession(enrollmentModel.absolutePath, options)
+            } finally {
+                options.close()
+            }
+            val input = createTensor(env, normalized, longArrayOf(1, normalized.size.toLong()))
+            try {
+                val result = session.run(mapOf("enroll" to input))
+                try {
+                    VoiceLockState(
+                        readTensor(result, "enroll_n"),
+                        readTensor(result, "k"),
+                        readTensor(result, "v")
+                    )
+                } finally {
+                    result.close()
                 }
-                OnnxTensor.createTensor(
-                    env,
-                    featureBuffer,
-                    longArrayOf(1L, (features.size / 80).toLong(), 80L)
-                ).use { input ->
-                    encoder.run(mapOf(inputName to input)).use { result ->
-                        val output = result[0] as OnnxTensor
-                        val values = output.floatBuffer
-                        val vector = FloatArray(EMBEDDING_SIZE)
-                        values.position(0)
-                        values.get(vector)
-                        var normSq = 0.0
-                        for (v in vector) normSq += v.toDouble() * v.toDouble()
-                        val norm = sqrt(normSq).toFloat().coerceAtLeast(1e-8f)
-                        for (i in vector.indices) vector[i] /= norm
-                        return vector
-                    }
-                }
+            } finally {
+                input.close()
+                session.close()
+                sample.fill(0)
+                normalized.fill(0f)
             }
         }
 
-        private fun computeFbank80(samples: FloatArray): FloatArray {
-            val winLength = 400
-            val frameHop = 160
-            val fftSize = 512
-            val bins = fftSize / 2 + 1
-            val melCount = 80
-            val frameCount = max(1, (samples.size - winLength) / frameHop + 1)
-            val window = DoubleArray(winLength) { i ->
-                val h = 0.5 - 0.5 * cos(2.0 * PI * i / (winLength - 1))
-                h.pow(0.85)
+        private fun loudestThreeSeconds(samples: ShortArray): ShortArray {
+            val required = SAMPLE_RATE * ENROLLMENT_SECONDS
+            require(samples.size >= required) {
+                "Нужно записать не менее 3 секунд голоса."
             }
-            val fft = Radix2Fft(fftSize)
-            val re = DoubleArray(fftSize)
-            val im = DoubleArray(fftSize)
-            val frame = DoubleArray(winLength)
-            val power = DoubleArray(bins)
-            val melLow = hzToMel(20.0)
-            val melHigh = hzToMel(8_000.0)
-            val edges = DoubleArray(melCount + 2) { melLow + (melHigh - melLow) * it / (melCount + 1) }
-            val filters = Array(melCount) { m ->
-                DoubleArray(bins) { k ->
-                    val mel = hzToMel(k * SAMPLE_RATE.toDouble() / fftSize)
-                    val up = (mel - edges[m]) / (edges[m + 1] - edges[m])
-                    val down = (edges[m + 2] - mel) / (edges[m + 2] - edges[m + 1])
-                    max(0.0, min(up, down))
+            if (samples.size == required) return samples.copyOf()
+
+            val prefix = DoubleArray(samples.size + 1)
+            for (i in samples.indices) {
+                val value = samples[i].toDouble()
+                prefix[i + 1] = prefix[i] + value * value
+            }
+            val step = SAMPLE_RATE / 100
+            val windowFrames = required / step
+            val totalFrames = samples.size / step
+            var bestStart = 0
+            var bestEnergy = -1.0
+            for (frame in 0..(totalFrames - windowFrames)) {
+                val start = frame * step
+                val end = start + required
+                val energy = prefix[end] - prefix[start]
+                if (energy > bestEnergy) {
+                    bestEnergy = energy
+                    bestStart = start
                 }
             }
-            val features = FloatArray(frameCount * melCount)
-            val means = DoubleArray(melCount)
-            val eps = 1.1920928955078125e-7
-
-            for (f in 0 until frameCount) {
-                val start = f * frameHop
-                var dc = 0.0
-                for (i in 0 until winLength) {
-                    val sample = if (start + i < samples.size) samples[start + i].toDouble() else 0.0
-                    frame[i] = sample
-                    dc += sample
-                }
-                dc /= winLength
-                for (i in 0 until winLength) frame[i] -= dc
-
-                re.fill(0.0)
-                im.fill(0.0)
-                re[0] = (frame[0] - 0.97 * frame[0]) * window[0]
-                for (i in 1 until winLength) {
-                    re[i] = (frame[i] - 0.97 * frame[i - 1]) * window[i]
-                }
-                fft.transform(re, im, inverse = false)
-                for (k in 0 until bins) power[k] = re[k] * re[k] + im[k] * im[k]
-
-                val row = f * melCount
-                for (m in 0 until melCount) {
-                    var energy = 0.0
-                    for (k in 0 until bins) energy += power[k] * filters[m][k]
-                    val value = ln(max(energy, eps)).toFloat()
-                    features[row + m] = value
-                    means[m] += value
-                }
-            }
-
-            for (m in 0 until melCount) means[m] /= frameCount
-            for (f in 0 until frameCount) {
-                val row = f * melCount
-                for (m in 0 until melCount) features[row + m] -= means[m].toFloat()
-            }
-            return features
+            return samples.copyOfRange(bestStart, bestStart + required)
         }
 
-        private fun hzToMel(hz: Double) = 1127.0 * ln(1.0 + hz / 700.0)
+        private fun createTensor(
+            environment: OrtEnvironment,
+            values: FloatArray,
+            shape: LongArray
+        ): OnnxTensor {
+            val buffer = ByteBuffer.allocateDirect(values.size * 4)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+            buffer.put(values)
+            buffer.rewind()
+            return OnnxTensor.createTensor(environment, buffer, shape)
+        }
 
-        private fun directFloatBuffer(size: Int): FloatBuffer =
-            ByteBuffer.allocateDirect(size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        private fun readTensor(result: OrtSession.Result, name: String): VoiceLockTensor {
+            val tensor = result.get(name).orElseThrow() as OnnxTensor
+            val valuesBuffer = tensor.floatBuffer.duplicate()
+            valuesBuffer.rewind()
+            val values = FloatArray(valuesBuffer.remaining())
+            valuesBuffer.get(values)
+            val shape = (tensor.info as TensorInfo).shape.copyOf()
+            return VoiceLockTensor(values, shape)
+        }
     }
 
-    private val env = OrtEnvironment.getEnvironment()
+    private val environment = OrtEnvironment.getEnvironment()
     private val session: OrtSession
-    private val inputSlots = LinkedHashMap<String, InputSlot>()
-    private val outputNames: List<String>
-    private val nLayers: Int
-    private val nAttn: Int
-    private val convShape: IntArray
-    private val ssmShape: IntArray
-    private val kShapes: List<IntArray>
-    private val vShapes: List<IntArray>
-    private val valShapes: List<IntArray>
-    private val convStates: Array<FloatArray>
-    private val ssmStates: Array<FloatArray>
-    private val keyStates: Array<FloatArray>
-    private val valueStates: Array<FloatArray>
-    private val validStates: Array<FloatArray>
-    private val slots: IntArray
-    private val fft = Fft640()
-    private val window = FloatArray(N_FFT) { (0.5 - 0.5 * cos(2.0 * PI * it / N_FFT)).toFloat() }
-    private val inverseEnvelope = FloatArray(HOP)
-    private val fftReal = DoubleArray(N_FFT)
-    private val fftImag = DoubleArray(N_FFT)
-    private val complexInput = FloatArray(N_BINS * 2)
-    private val complexApply = FloatArray(N_BINS * 2)
-    private val ropeCos: FloatArray
-    private val ropeSin: FloatArray
-    private val invFreq: DoubleArray
-    private val convHistory = FloatArray(PAD_LEFT)
-    private val overlapAdd = FloatArray(N_FFT)
-    private val rawFifo = FloatArray(PAD_LEFT + (1 + LOOKAHEAD) * HOP)
-    private val rawAligned = FloatArray(HOP)
-    private val zeroSpectrum = FloatArray(N_BINS * 2)
-    private val spectrumFifo = ArrayDeque<FloatArray>()
-    private val embeddingNormalized = FloatArray(EMBEDDING_SIZE)
-    private var framePosition = 0L
+    private val voiceN: OnnxTensor
+    private val voiceK: OnnxTensor
+    private val voiceV: OnnxTensor
+    private var h: FloatArray
+    private var c: FloatArray
+    private var inputBuffer: FloatArray? = null
+    private var head = FloatArray(0)
+    private var overlap = FloatArray(NFFT)
+    private var envelope = FloatArray(NFFT)
+    private var droppedPadding = 0
+    private var inputSamples = 0
+    private var outputSamples = 0
     private var closed = false
 
-    private class InputSlot(
-        val tensor: OnnxTensor,
-        val buffer: FloatBuffer,
-        val count: Int
-    ) {
-        fun write(values: FloatArray) {
-            buffer.clear()
-            val n = min(count, values.size)
-            buffer.put(values, 0, n)
-            if (n < count) repeat(count - n) { buffer.put(0f) }
-            buffer.position(0)
-        }
-    }
-
     init {
-        require(embedding.size == EMBEDDING_SIZE) { "Некорректный образец голоса" }
-        var normSq = 0.0
-        for (v in embedding) normSq += v.toDouble() * v.toDouble()
-        val norm = sqrt(normSq).toFloat().coerceAtLeast(1e-8f)
-        for (i in embedding.indices) embeddingNormalized[i] = embedding[i] / norm
-
+        require(modelFile.isFile && modelFile.length() > 1_000_000L) {
+            "Файл модели AI-изоляции не найден или повреждён."
+        }
         val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(threads)
+            setIntraOpNumThreads(threads.coerceIn(1, 4))
             setInterOpNumThreads(1)
         }
-        session = env.createSession(modelFile.absolutePath, options)
-        outputNames = session.outputNames.toList()
-        val inputInfo = session.inputInfo
-        val names = inputInfo.keys
-        nLayers = names.count { it.startsWith("ssm_") }
-        nAttn = names.count { it.startsWith("k_cache_") }
-        require(nLayers > 0) { "Модель Voice Lock не содержит состояния SSM" }
-
-        fun shape(name: String): IntArray {
-            val info = inputInfo[name]?.info as? TensorInfo
-                ?: error("В модели отсутствует вход $name")
-            val dims = info.shape
-            require(dims.all { it > 0L }) { "Неподдерживаемая форма входа $name" }
-            return dims.map { it.toInt() }.toIntArray()
-        }
-        convShape = shape("conv_0")
-        ssmShape = shape("ssm_0")
-        kShapes = (0 until nAttn).map { shape("k_cache_$it") }
-        vShapes = (0 until nAttn).map { shape("v_cache_$it") }
-        valShapes = (0 until nAttn).map { shape("kv_valid_$it") }
-        val halfHd = shape("rope_cos").last()
-        ropeCos = FloatArray(halfHd)
-        ropeSin = FloatArray(halfHd)
-        invFreq = DoubleArray(halfHd) { 10_000.0.pow(-it.toDouble() / halfHd) }
-
-        convStates = Array(nLayers) { FloatArray(product(convShape)) }
-        ssmStates = Array(nLayers) { FloatArray(product(ssmShape)) }
-        keyStates = Array(nAttn) { FloatArray(product(kShapes[it])) }
-        valueStates = Array(nAttn) { FloatArray(product(vShapes[it])) }
-        validStates = Array(nAttn) { FloatArray(product(valShapes[it])) }
-        slots = IntArray(nAttn)
-
-        for (i in 0 until HOP) {
-            var sum = 0.0
-            var k = i
-            while (k < N_FFT) {
-                val w = window[k].toDouble()
-                sum += w * w
-                k += HOP
-            }
-            inverseEnvelope[i] = (1.0 / max(sum, 1e-12)).toFloat()
+        session = try {
+            environment.createSession(modelFile.absolutePath, options)
+        } finally {
+            options.close()
         }
 
-        for ((name, node) in inputInfo) {
-            val info = node.info as TensorInfo
-            val dims = info.shape
-            require(dims.all { it > 0L }) { "Неподдерживаемая форма входа $name" }
-            val count = product(dims.map { it.toInt() }.toIntArray())
-            val buffer = directFloatBuffer(count)
-            val tensor = OnnxTensor.createTensor(env, buffer, dims)
-            inputSlots[name] = InputSlot(tensor, buffer, count)
-        }
-        reset()
+        val stateInfo = session.inputInfo["h"]?.info as? TensorInfo
+            ?: throw IllegalStateException("Модель VoxLock не содержит состояние h.")
+        val stateShape = stateInfo.shape.map { dimension ->
+            if (dimension > 0) dimension else 1L
+        }.toLongArray()
+        val stateSize = stateShape.fold(1L) { total, dimension -> total * dimension }.toInt()
+        h = FloatArray(stateSize)
+        c = FloatArray(stateSize)
+
+        voiceN = createTensor(environment, voiceState.enrollN.values, voiceState.enrollN.shape)
+        voiceK = createTensor(environment, voiceState.key.values, voiceState.key.shape)
+        voiceV = createTensor(environment, voiceState.value.values, voiceState.value.shape)
     }
 
-    private fun product(values: IntArray): Int = values.fold(1) { a, b -> a * b }
-
-    private fun writeInput(name: String, values: FloatArray) {
-        inputSlots[name]?.write(values) ?: error("В модели отсутствует вход $name")
-    }
-
-    /**
-     * Process one 10 ms frame. The model's causal look-ahead is preserved.
-     * The first frames are intentionally quiet while the stream state warms up.
-     */
+    /** Push any number of 16 kHz samples. Output is delayed by the model's short streaming context. */
     @Synchronized
-    fun processFrame(frame: FloatArray): FloatArray {
-        check(!closed) { "Voice Lock уже закрыт" }
-        require(frame.size == HOP) { "Ожидается аудиофрагмент длиной 10 мс" }
+    fun push(samples: FloatArray): FloatArray {
+        check(!closed) { "AI-изоляция уже остановлена." }
+        if (samples.isEmpty()) return FloatArray(0)
+        inputSamples += samples.size
 
-        for (i in 0 until PAD_LEFT) {
-            fftReal[i] = convHistory[i] * window[i]
-            fftImag[i] = 0.0
-        }
-        for (i in 0 until HOP) {
-            fftReal[PAD_LEFT + i] = frame[i] * window[PAD_LEFT + i]
-            fftImag[PAD_LEFT + i] = 0.0
-        }
-        convHistory.copyInto(convHistory, 0, HOP, PAD_LEFT)
-        frame.copyInto(convHistory, PAD_LEFT - HOP)
-
-        fft.transform(fftReal, fftImag, inverse = false)
-        val currentSpectrum = FloatArray(N_BINS * 2)
-        for (b in 0 until N_BINS) {
-            currentSpectrum[2 * b] = fftReal[b].toFloat()
-            currentSpectrum[2 * b + 1] = fftImag[b].toFloat()
-        }
-        currentSpectrum.copyInto(complexInput)
-
-        rawFifo.copyInto(rawFifo, 0, HOP, rawFifo.size)
-        frame.copyInto(rawFifo, rawFifo.size - HOP)
-        rawFifo.copyInto(rawAligned, 0, 0, HOP)
-
-        spectrumFifo.addLast(currentSpectrum)
-        val emit = spectrumFifo.size > LOOKAHEAD
-        if (emit) {
-            spectrumFifo.removeFirst().copyInto(complexApply)
+        val current = inputBuffer
+        if (current == null) {
+            head = concatenate(head, samples)
+            if (head.size <= PAD) return FloatArray(0)
+            val reflected = FloatArray(PAD) { index -> head[PAD - index] }
+            inputBuffer = concatenate(reflected, head)
+            droppedPadding = PAD
+            head = FloatArray(0)
         } else {
-            zeroSpectrum.copyInto(complexApply)
+            inputBuffer = concatenate(current, samples)
         }
 
-        val twoPi = 2.0 * PI
-        for (i in invFreq.indices) {
-            val angle = (framePosition * invFreq[i]) % twoPi
-            ropeCos[i] = cos(angle).toFloat()
-            ropeSin[i] = sin(angle).toFloat()
-        }
-        framePosition += 1L
+        val output = runAvailable()
+        outputSamples += output.size
+        return output
+    }
 
-        writeInput("x_in_ri", complexInput)
-        writeInput("x_apply_ri", complexApply)
-        writeInput("rope_cos", ropeCos)
-        writeInput("rope_sin", ropeSin)
-        writeInput("e_spk", embeddingNormalized)
-        writeInput("mode", floatArrayOf(1f))
-        for (i in 0 until nLayers) {
-            writeInput("conv_$i", convStates[i])
-            writeInput("ssm_$i", ssmStates[i])
-        }
-        for (i in 0 until nAttn) {
-            writeInput("k_cache_$i", keyStates[i])
-            writeInput("v_cache_$i", valueStates[i])
-            writeInput("kv_valid_$i", validStates[i])
+    /** Flushes the last delayed samples at the end of a recording. */
+    @Synchronized
+    fun flush(): FloatArray {
+        check(!closed) { "AI-изоляция уже остановлена." }
+        val current = inputBuffer
+        if (current == null) {
+            resetStream()
+            return FloatArray(0)
         }
 
-        val feeds = inputSlots.mapValues { it.value.tensor }
-        session.run(feeds).use { result ->
-            val delta = readOutput(result, outputNames.first())
-            val tsadName = outputNames.firstOrNull { it.contains("tsad", ignoreCase = true) }
-            val stateOffset = if (tsadName != null && outputNames.getOrNull(1) == tsadName) 2 else 1
+        val reflectCount = min(PAD, max(0, current.size - 1))
+        val reflected = FloatArray(reflectCount) { index ->
+            current[current.size - 2 - index]
+        }
+        val paddedInput = concatenate(current, reflected)
+        val frameCount = 1 + max(0, (paddedInput.size - NFFT + HOP - 1) / HOP)
+        val requiredLength = (frameCount - 1) * HOP + NFFT
+        inputBuffer = paddedInput.copyOf(max(paddedInput.size, requiredLength))
 
-            for (i in 0 until nLayers) {
-                val current = readOutput(result, outputNames[stateOffset + i])
-                val channels = convShape[0] * convShape[1]
-                val kernel = convShape[2]
-                for (channel in 0 until channels) {
-                    val base = channel * kernel
-                    for (p in 0 until kernel - 1) convStates[i][base + p] = convStates[i][base + p + 1]
-                    convStates[i][base + kernel - 1] = current[channel]
+        val ready = runAvailable()
+        val tail = FloatArray(NFFT) { index ->
+            val divisor = if (envelope[index] > 1e-11f) envelope[index] else 1f
+            overlap[index] / divisor * GAIN
+        }
+        val combined = concatenate(ready, tail)
+        val remaining = max(0, inputSamples - outputSamples)
+        val output = combined.copyOf(min(remaining, combined.size))
+        resetStream()
+        return output
+    }
+
+    private fun runAvailable(): FloatArray {
+        val chunks = ArrayList<FloatArray>()
+        while (true) {
+            val buffered = inputBuffer ?: break
+            if (buffered.size < NFFT) break
+
+            val frameCount = min(
+                MAX_FRAMES_PER_RUN,
+                1 + (buffered.size - NFFT) / HOP
+            )
+            val segmentLength = (frameCount - 1) * HOP + NFFT
+            val segment = buffered.copyOfRange(0, segmentLength)
+            val separatedFrames = runModel(segment, frameCount)
+
+            val extendedLength = NFFT + frameCount * HOP
+            val nextOverlap = FloatArray(extendedLength)
+            val nextEnvelope = FloatArray(extendedLength)
+            overlap.copyInto(nextOverlap)
+            envelope.copyInto(nextEnvelope)
+
+            for (frame in 0 until frameCount) {
+                val sourceOffset = frame * NFFT
+                val targetOffset = frame * HOP
+                for (sample in 0 until NFFT) {
+                    val target = targetOffset + sample
+                    nextOverlap[target] += separatedFrames[sourceOffset + sample]
+                    nextEnvelope[target] += WINDOW_SQUARED[sample]
                 }
-                readOutput(result, outputNames[stateOffset + nLayers + i]).copyInto(ssmStates[i])
             }
 
-            val kvBase = stateOffset + 2 * nLayers
-            for (j in 0 until nAttn) {
-                val kCurrent = readOutput(result, outputNames[kvBase + 2 * j])
-                val vCurrent = readOutput(result, outputNames[kvBase + 2 * j + 1])
-                val shape = kShapes[j]
-                val groups = shape[0] * shape[1]
-                val windowSize = shape[2]
-                val headSize = shape[3]
-                val slot = slots[j]
-                for (group in 0 until groups) {
-                    val dst = (group * windowSize + slot) * headSize
-                    val src = group * headSize
-                    kCurrent.copyInto(keyStates[j], dst, src, src + headSize)
-                    vCurrent.copyInto(valueStates[j], dst, src, src + headSize)
-                }
-                validStates[j][slot] = 1f
-                slots[j] = (slot + 1) % windowSize
+            val completedSamples = frameCount * HOP
+            val ready = FloatArray(completedSamples) { index ->
+                val divisor = if (nextEnvelope[index] > 1e-11f) nextEnvelope[index] else 1f
+                nextOverlap[index] / divisor
             }
+            overlap = nextOverlap.copyOfRange(completedSamples, completedSamples + NFFT)
+            envelope = nextEnvelope.copyOfRange(completedSamples, completedSamples + NFFT)
+            inputBuffer = buffered.copyOfRange(completedSamples, buffered.size)
 
-            if (!emit) return FloatArray(HOP)
-
-            fftReal[0] = delta[0].toDouble()
-            fftImag[0] = 0.0
-            fftReal[N_FFT / 2] = delta[(N_BINS - 1) * 2].toDouble()
-            fftImag[N_FFT / 2] = 0.0
-            for (b in 1 until N_FFT / 2) {
-                val re = delta[2 * b].toDouble()
-                val im = delta[2 * b + 1].toDouble()
-                fftReal[b] = re
-                fftImag[b] = im
-                fftReal[N_FFT - b] = re
-                fftImag[N_FFT - b] = -im
+            val cut = min(droppedPadding, ready.size)
+            droppedPadding -= cut
+            if (cut < ready.size) {
+                chunks.add(FloatArray(ready.size - cut) { index -> ready[index + cut] * GAIN })
             }
-            fft.transform(fftReal, fftImag, inverse = true)
-            for (i in 0 until N_FFT) overlapAdd[i] += fftReal[i].toFloat() * window[i]
-            val output = FloatArray(HOP)
-            for (i in 0 until HOP) {
-                val value = rawAligned[i] + overlapAdd[i] * inverseEnvelope[i]
-                output[i] = if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
-            }
-            overlapAdd.copyInto(overlapAdd, 0, HOP, N_FFT)
-            overlapAdd.fill(0f, N_FFT - HOP)
-            output
         }
+        return concatenate(chunks)
+    }
+
+    private fun runModel(segment: FloatArray, frameCount: Int): FloatArray {
+        val wav = createTensor(environment, segment, longArrayOf(1, segment.size.toLong()))
+        val stateShape = (session.inputInfo["h"]?.info as TensorInfo).shape.map {
+            if (it > 0) it else 1L
+        }.toLongArray()
+        val hTensor = createTensor(environment, h, stateShape)
+        val cTensor = createTensor(environment, c, stateShape)
+        try {
+            val result = session.run(
+                mapOf(
+                    "wav" to wav,
+                    "enroll_n" to voiceN,
+                    "k" to voiceK,
+                    "v" to voiceV,
+                    "h" to hTensor,
+                    "c" to cTensor
+                )
+            )
+            try {
+                val frames = readTensor(result, "frames").values
+                h = readTensor(result, "h_out").values
+                c = readTensor(result, "c_out").values
+                check(frames.size == frameCount * NFFT) {
+                    "Модель VoxLock вернула неожиданный размер аудиоблока."
+                }
+                frames
+            } finally {
+                result.close()
+            }
+        } finally {
+            wav.close()
+            hTensor.close()
+            cTensor.close()
+        }
+    }
+
+    private fun resetStream() {
+        inputBuffer = null
+        head = FloatArray(0)
+        overlap = FloatArray(NFFT)
+        envelope = FloatArray(NFFT)
+        droppedPadding = 0
+        inputSamples = 0
+        outputSamples = 0
     }
 
     @Synchronized
-    fun reset() {
-        convHistory.fill(0f)
-        overlapAdd.fill(0f)
-        rawFifo.fill(0f)
-        convStates.forEach { it.fill(0f) }
-        ssmStates.forEach { it.fill(0f) }
-        keyStates.forEach { it.fill(0f) }
-        valueStates.forEach { it.fill(0f) }
-        validStates.forEach { it.fill(0f) }
-        slots.fill(0)
-        spectrumFifo.clear()
-        framePosition = 0L
-    }
-
     override fun close() {
-        synchronized(this) {
-            if (closed) return
-            closed = true
-            embeddingNormalized.fill(0f)
-            inputSlots.values.forEach { it.tensor.close() }
-            inputSlots.clear()
-            session.close()
+        if (closed) return
+        closed = true
+        try { voiceN.close() } catch (_: Exception) {}
+        try { voiceK.close() } catch (_: Exception) {}
+        try { voiceV.close() } catch (_: Exception) {}
+        try { session.close() } catch (_: Exception) {}
+    }
+
+    private fun concatenate(first: FloatArray, second: FloatArray): FloatArray {
+        if (first.isEmpty()) return second.copyOf()
+        if (second.isEmpty()) return first.copyOf()
+        return FloatArray(first.size + second.size).also {
+            first.copyInto(it, 0)
+            second.copyInto(it, first.size)
         }
     }
 
-    private fun readOutput(result: OrtSession.Result, name: String): FloatArray {
-        val tensor = result.get(name).orElseThrow() as OnnxTensor
-        val buffer = tensor.floatBuffer
-        val values = FloatArray(buffer.remaining())
-        buffer.get(values)
-        return values
-    }
-
-    private class Fft640 {
-        private val fft128 = Radix2Fft(128)
-        private val real = Array(5) { DoubleArray(128) }
-        private val imag = Array(5) { DoubleArray(128) }
-        private val cosTable = DoubleArray(N_FFT) { cos(-2.0 * PI * it / N_FFT) }
-        private val sinTable = DoubleArray(N_FFT) { sin(-2.0 * PI * it / N_FFT) }
-
-        fun transform(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
-            for (r in 0 until 5) {
-                for (m in 0 until 128) {
-                    real[r][m] = re[5 * m + r]
-                    imag[r][m] = im[5 * m + r]
-                }
-                fft128.transform(real[r], imag[r], inverse)
-            }
-            for (k in 0 until N_FFT) {
-                val j = k and 127
-                var a = real[0][j]
-                var b = imag[0][j]
-                for (r in 1 until 5) {
-                    val index = (k * r) % N_FFT
-                    val wr = cosTable[index]
-                    val wi = if (inverse) -sinTable[index] else sinTable[index]
-                    a += wr * real[r][j] - wi * imag[r][j]
-                    b += wi * real[r][j] + wr * imag[r][j]
-                }
-                re[k] = if (inverse) a / 5.0 else a
-                im[k] = if (inverse) b / 5.0 else b
-            }
+    private fun concatenate(chunks: List<FloatArray>): FloatArray {
+        val total = chunks.sumOf { it.size }
+        if (total == 0) return FloatArray(0)
+        val result = FloatArray(total)
+        var offset = 0
+        chunks.forEach { chunk ->
+            chunk.copyInto(result, offset)
+            offset += chunk.size
         }
-    }
-
-    private class Radix2Fft(private val size: Int) {
-        private val reverse = IntArray(size)
-        private val cosTable = DoubleArray(size / 2)
-        private val sinTable = DoubleArray(size / 2)
-
-        init {
-            require(size > 0 && size and (size - 1) == 0)
-            for (i in 0 until size) reverse[i] = (reverse[i ushr 1] ushr 1) or ((i and 1) * (size ushr 1))
-            for (i in 0 until size / 2) {
-                cosTable[i] = cos(-2.0 * PI * i / size)
-                sinTable[i] = sin(-2.0 * PI * i / size)
-            }
-        }
-
-        fun transform(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
-            for (i in 0 until size) {
-                val j = reverse[i]
-                if (j > i) {
-                    val tr = re[i]
-                    val ti = im[i]
-                    re[i] = re[j]
-                    im[i] = im[j]
-                    re[j] = tr
-                    im[j] = ti
-                }
-            }
-            var block = 2
-            while (block <= size) {
-                val half = block / 2
-                val step = size / block
-                var base = 0
-                while (base < size) {
-                    for (k in 0 until half) {
-                        val index = k * step
-                        val wr = cosTable[index]
-                        val wi = if (inverse) -sinTable[index] else sinTable[index]
-                        val a = base + k
-                        val b = a + half
-                        val vr = re[b] * wr - im[b] * wi
-                        val vi = re[b] * wi + im[b] * wr
-                        re[b] = re[a] - vr
-                        im[b] = im[a] - vi
-                        re[a] += vr
-                        im[a] += vi
-                    }
-                    base += block
-                }
-                block = block shl 1
-            }
-            if (inverse) {
-                for (i in 0 until size) {
-                    re[i] /= size
-                    im[i] /= size
-                }
-            }
-        }
+        return result
     }
 }
