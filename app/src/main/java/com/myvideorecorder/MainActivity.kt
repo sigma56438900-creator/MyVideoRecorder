@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 putExtra("resultCode", result.resultCode)
                 putExtra("projectionData", result.data)
                 putExtra("micEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("mic_enabled", true))
+                putExtra("voiceEffect", getSharedPreferences("recorder_settings", MODE_PRIVATE).getString("voice_effect", "Обычный голос") ?: "Обычный голос")
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         } else {
@@ -104,8 +105,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("recorder_settings", android.content.Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf(initialPage) }
-    var selectedEffect by remember { mutableStateOf("Робот") }
+    var selectedEffect by remember { mutableStateOf(preferences.getString("voice_effect", "Обычный голос") ?: "Обычный голос") }
     val destinations = listOf(
         Destination("Галерея", "Записи и скриншоты", Icons.Rounded.Collections, "Галерея"),
         Destination("Voice Studio", "Эффекты и обработка голоса", Icons.Rounded.GraphicEq, "Voice Studio"),
@@ -138,7 +141,14 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                     "Галерея" -> GalleryScreen()
                     "Инструменты" -> ToolsScreen(destinations) { page = it }
                     "Профиль" -> PremiumScreen()
-                    "Voice Studio" -> VoiceStudioScreen(selectedEffect) { selectedEffect = it }
+                    "Voice Studio" -> VoiceStudioScreen(selectedEffect) {
+                        selectedEffect = it
+                        preferences.edit().putString("voice_effect", it).apply()
+                        context.startService(Intent(context, RecordingService::class.java).apply {
+                            action = RecordingService.ACTION_SET_VOICE_EFFECT
+                            putExtra("voiceEffect", it)
+                        })
+                    }
                     "Видеоредактор" -> EditorScreen()
                     "Звуковая панель" -> SoundboardScreen()
                     "Facecam" -> FacecamScreen()
@@ -281,7 +291,6 @@ private fun GalleryScreen() {
 
 @Composable
 private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
-    var intensity by remember { mutableStateOf(0.70f) }
     val effects = listOf("Обычный голос", "Робот", "Мультяшный", "Анонимный", "Взрослый голос", "Низкий", "Высокий", "Инопланетянин", "Радио")
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(Panel, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
@@ -311,20 +320,11 @@ private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
                 if (selected) Icon(Icons.Rounded.Check, null, tint = Pink)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Сила эффекта", color = Color.White, fontSize = 13.sp)
-            Text("70%", color = Color.White, fontSize = 13.sp)
-        }
-        Slider(value = intensity, onValueChange = { intensity = it }, colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink))
-        Button(onClick = { }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Panel2), shape = RoundedCornerShape(24.dp)) {
-            Icon(Icons.Rounded.PlayArrow, null, tint = Pink)
-            Text("  Прослушать", color = Color.White)
-        }
         Text(
-            "Пока это экран выбора эффектов. Обработка голоса в реальном времени ещё не подключена.",
+            "Выбранный эффект применяется к микрофону во время записи. Его можно переключать прямо во время записи.",
             color = Muted,
             fontSize = 11.sp,
-            modifier = Modifier.padding(top = 9.dp)
+            modifier = Modifier.padding(top = 14.dp, bottom = 16.dp)
         )
     }
 }
