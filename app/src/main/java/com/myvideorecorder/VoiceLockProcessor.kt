@@ -66,7 +66,7 @@ internal class VoiceLockProcessor(
                 options.close()
             }
             val input = createTensor(env, normalized, longArrayOf(1, normalized.size.toLong()))
-            try {
+            return try {
                 val result = session.run(mapOf("enroll" to input))
                 try {
                     VoiceLockState(
@@ -294,7 +294,7 @@ internal class VoiceLockProcessor(
         val wav = createTensor(environment, segment, longArrayOf(1, segment.size.toLong()))
         val hTensor = createTensor(environment, h, hShape)
         val cTensor = createTensor(environment, c, cShape)
-        try {
+        return try {
             val result = session.run(
                 mapOf(
                     "wav" to wav,
