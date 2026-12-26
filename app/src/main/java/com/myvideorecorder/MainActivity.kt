@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
                 putExtra("projectionData", result.data)
                 putExtra("micEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("mic_enabled", true))
                 putExtra("voiceEffect", getSharedPreferences("recorder_settings", MODE_PRIVATE).getString("voice_effect", "Обычный голос") ?: "Обычный голос")
+                putExtra("noiseReductionEnabled", getSharedPreferences("recorder_settings", MODE_PRIVATE).getBoolean("noise_reduction_enabled", true))
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         } else {
@@ -109,6 +110,7 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
     val preferences = remember { context.getSharedPreferences("recorder_settings", android.content.Context.MODE_PRIVATE) }
     var page by remember { mutableStateOf(initialPage) }
     var selectedEffect by remember { mutableStateOf(preferences.getString("voice_effect", "Обычный голос") ?: "Обычный голос") }
+    var noiseReductionEnabled by remember { mutableStateOf(preferences.getBoolean("noise_reduction_enabled", true)) }
     val destinations = listOf(
         Destination("Галерея", "Записи и скриншоты", Icons.Rounded.Collections, "Галерея"),
         Destination("Voice Studio", "Эффекты и обработка голоса", Icons.Rounded.GraphicEq, "Voice Studio"),
@@ -141,14 +143,26 @@ private fun RecorderDesignApp(initialPage: String, onStartRecording: () -> Unit)
                     "Галерея" -> GalleryScreen()
                     "Инструменты" -> ToolsScreen(destinations) { page = it }
                     "Профиль" -> PremiumScreen()
-                    "Voice Studio" -> VoiceStudioScreen(selectedEffect) {
-                        selectedEffect = it
-                        preferences.edit().putString("voice_effect", it).apply()
-                        context.startService(Intent(context, RecordingService::class.java).apply {
-                            action = RecordingService.ACTION_SET_VOICE_EFFECT
-                            putExtra("voiceEffect", it)
-                        })
-                    }
+                    "Voice Studio" -> VoiceStudioScreen(
+                        selectedEffect,
+                        noiseReductionEnabled,
+                        selectEffect = {
+                            selectedEffect = it
+                            preferences.edit().putString("voice_effect", it).apply()
+                            context.startService(Intent(context, RecordingService::class.java).apply {
+                                action = RecordingService.ACTION_SET_VOICE_EFFECT
+                                putExtra("voiceEffect", it)
+                            })
+                        },
+                        setNoiseReduction = {
+                            noiseReductionEnabled = it
+                            preferences.edit().putBoolean("noise_reduction_enabled", it).apply()
+                            context.startService(Intent(context, RecordingService::class.java).apply {
+                                action = RecordingService.ACTION_SET_NOISE_REDUCTION
+                                putExtra("noiseReductionEnabled", it)
+                            })
+                        }
+                    )
                     "Видеоредактор" -> EditorScreen()
                     "Звуковая панель" -> SoundboardScreen()
                     "Facecam" -> FacecamScreen()
@@ -290,13 +304,30 @@ private fun GalleryScreen() {
 }
 
 @Composable
-private fun VoiceStudioScreen(effect: String, selectEffect: (String) -> Unit) {
+private fun VoiceStudioScreen(
+    effect: String,
+    noiseReductionEnabled: Boolean,
+    selectEffect: (String) -> Unit,
+    setNoiseReduction: (Boolean) -> Unit
+) {
     val effects = listOf("Обычный голос", "Робот", "Мультяшный", "Анонимный", "Взрослый голос", "Низкий", "Высокий", "Инопланетянин", "Радио")
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(Panel, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
             Text("〰  〰〰〰〰  〰〰〰  〰", color = Pink, fontSize = 24.sp)
         }
-        Text("Изменение голоса", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 15.dp, bottom = 10.dp))
+        Text("Шумоподавление", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 15.dp, bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Panel, RoundedCornerShape(15.dp)).clickable { setNoiseReduction(!noiseReductionEnabled) }.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Очищать голос от фонового шума", color = Color.White, fontSize = 13.sp)
+                Text(if (noiseReductionEnabled) "Включено" else "Выключено", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+            }
+            Switch(checked = noiseReductionEnabled, onCheckedChange = setNoiseReduction)
+        }
+        Text("Работа шумоподавления зависит от поддержки аудиоэффекта на устройстве.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+        Text("Изменение голоса", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
         effects.forEachIndexed { index, name ->
             val selected = effect == name
             Row(Modifier.fillMaxWidth().padding(bottom = 7.dp).background(if (selected) Pink.copy(alpha = 0.13f) else Panel, RoundedCornerShape(15.dp))
