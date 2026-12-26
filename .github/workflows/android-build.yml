@@ -41,7 +41,7 @@ jobs:
       - name: Package source ZIP
         run: |
           zip -r MyVideoRecorder-source.zip . \
-            -x ".git/*" "**/.gradle/*" "**/build/*" "MyVideoRecorder-source.zip"
+            -x ".git/*" "**/.gradle/*" "**/build/*" "app/src/main/assets/voice_lock/*.onnx" "MyVideoRecorder-source.zip"
 
       - name: Upload APK and source ZIP
         uses: actions/upload-artifact@v4
